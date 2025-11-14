@@ -17,6 +17,7 @@ export interface Conversation {
 const Chat = () => {
   const navigate = useNavigate();
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<"all" | "unread" | "open" | "tags">("all");
   const [conversations, setConversations] = useState<Conversation[]>([
     {
       id: "1",
@@ -54,12 +55,22 @@ const Chat = () => {
     }
   }, [navigate]);
 
+  const filteredConversations = conversations.filter((conv) => {
+    if (activeFilter === "all") return true;
+    if (activeFilter === "unread") return conv.unread > 0;
+    if (activeFilter === "open") return conv.status === "open";
+    if (activeFilter === "tags") return false; // No tags implemented yet
+    return true;
+  });
+
   return (
     <div className="h-screen flex overflow-hidden">
       <ConversationList
-        conversations={conversations}
+        conversations={filteredConversations}
         selectedId={selectedConversation}
         onSelect={setSelectedConversation}
+        activeFilter={activeFilter}
+        onFilterChange={setActiveFilter}
       />
       <ChatWindow
         conversation={conversations.find((c) => c.id === selectedConversation)}

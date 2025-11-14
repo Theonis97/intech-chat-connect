@@ -9,9 +9,23 @@ interface ConversationListProps {
   conversations: Conversation[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  activeFilter: "all" | "unread" | "open" | "tags";
+  onFilterChange: (filter: "all" | "unread" | "open" | "tags") => void;
 }
 
-const ConversationList = ({ conversations, selectedId, onSelect }: ConversationListProps) => {
+const ConversationList = ({ 
+  conversations, 
+  selectedId, 
+  onSelect, 
+  activeFilter, 
+  onFilterChange 
+}: ConversationListProps) => {
+  const filters = [
+    { id: "all" as const, label: "Toutes" },
+    { id: "unread" as const, label: "Non lus" },
+    { id: "open" as const, label: "Ouvert" },
+    { id: "tags" as const, label: "Étiquettes" },
+  ];
   return (
     <div className="w-full md:w-96 bg-chat-sidebar-bg border-r border-border flex flex-col">
       {/* Header */}
@@ -31,6 +45,25 @@ const ConversationList = ({ conversations, selectedId, onSelect }: ConversationL
             className="pl-10 bg-background"
           />
         </div>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="flex gap-2 px-3 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto">
+        {filters.map((filter) => (
+          <Button
+            key={filter.id}
+            variant={activeFilter === filter.id ? "default" : "ghost"}
+            size="sm"
+            onClick={() => onFilterChange(filter.id)}
+            className={`flex-shrink-0 ${
+              activeFilter === filter.id 
+                ? "bg-primary text-primary-foreground" 
+                : "text-foreground hover:bg-accent"
+            }`}
+          >
+            {filter.label}
+          </Button>
+        ))}
       </div>
 
       {/* Conversations List */}
