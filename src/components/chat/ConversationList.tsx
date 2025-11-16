@@ -1,39 +1,145 @@
-import { Search, MoreVertical } from "lucide-react";
+import { useState } from "react";
+import { Search, MoreVertical, Plus, Tag as TagIcon, ArrowLeft, Pencil, UserPlus, User, LogOut } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import type { Conversation } from "@/pages/Chat";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import NewConversationSheet from "@/components/chat/NewConversationSheet";
+import UserProfile from "@/components/chat/UserProfile";
+import type { Conversation, Tag } from "@/pages/Chat";
 
 interface ConversationListProps {
   conversations: Conversation[];
+  allConversations: Conversation[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   activeFilter: "all" | "unread" | "open" | "tags";
   onFilterChange: (filter: "all" | "unread" | "open" | "tags") => void;
+  tags: Tag[];
+  selectedTag: string | null;
+  onSelectTag: (tagId: string | null) => void;
+  onAddTag: (name: string, color?: string) => void;
+  onNewConversation?: (contact: { id: string; name: string; phone: string }) => void;
+  isMobile?: boolean;
+  onLogout?: () => void;
+  onSwitchAccount?: (accountId: string) => void;
 }
 
 const ConversationList = ({ 
   conversations, 
+  allConversations,
   selectedId, 
   onSelect, 
   activeFilter, 
-  onFilterChange 
+  onFilterChange,
+  tags,
+  selectedTag,
+  onSelectTag,
+  onAddTag,
+  onNewConversation,
+  isMobile = false,
+  onLogout,
+  onSwitchAccount,
 }: ConversationListProps) => {
+  const [newTagName, setNewTagName] = useState("");
+  const [selectedColor, setSelectedColor] = useState("#4ECDC4");
+  const [isAddTagDialogOpen, setIsAddTagDialogOpen] = useState(false);
+  const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+
+  // Palette de couleurs WhatsApp-like
+  const colorPalette = [
+    "#FF6B6B", // Rouge
+    "#4ECDC4", // Turquoise
+    "#FFE66D", // Jaune
+    "#95E1D3", // Vert menthe
+    "#F38181", // Rose
+    "#AA96DA", // Violet
+    "#FCBAD3", // Rose clair
+    "#FFD93D", // Jaune vif
+    "#6BCB77", // Vert
+    "#4D96FF", // Bleu
+    "#9B59B6", // Violet foncé
+    "#E67E22", // Orange
+  ];
+
+  // Calculer les compteurs
+  const unreadCount = allConversations.filter((conv) => conv.unread > 0).length;
+  const openCount = allConversations.filter((conv) => conv.status === "open").length;
+
   const filters = [
     { id: "all" as const, label: "Toutes" },
-    { id: "unread" as const, label: "Non lus" },
-    { id: "open" as const, label: "Ouvert" },
+    { id: "unread" as const, label: `Non lus (${unreadCount})` },
+    { id: "open" as const, label: `Ouvert (${openCount})` },
     { id: "tags" as const, label: "Étiquettes" },
   ];
+
+  const getTagCount = (tagName: string) => {
+    return allConversations.filter((conv) => conv.tags?.includes(tagName)).length;
+  };
+
+  const handleAddTag = () => {
+    if (newTagName.trim()) {
+      onAddTag(newTagName.trim(), selectedColor);
+      setNewTagName("");
+      setSelectedColor("#4ECDC4");
+      setIsAddTagDialogOpen(false);
+    }
+  };
   return (
-    <div className="w-full md:w-96 bg-chat-sidebar-bg border-r border-border flex flex-col">
+    <div className={`w-full ${isMobile ? "" : "md:w-96"} bg-chat-sidebar-bg ${isMobile ? "" : "border-r"} border-border flex flex-col`}>
       {/* Header */}
       <div className="bg-chat-header p-4 flex items-center justify-between">
         <h2 className="text-white font-semibold text-lg">Discussions</h2>
-        <Button variant="ghost" size="icon" className="text-white hover:bg-white/10">
-          <MoreVertical className="h-5 w-5" />
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button 
+            variant="ghost" 
+            size="icon" 
+            className="text-white hover:bg-white/10"
+            onClick={() => setIsNewConversationOpen(true)}
+          >
+            <UserPlus className="h-5 w-5" />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="text-white hover:bg-white/10">
+                <MoreVertical className="h-5 w-5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuItem onClick={() => setIsProfileOpen(true)}>
+                <User className="mr-2 h-4 w-4" />
+                Profil
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() => {
+                  if (onLogout) {
+                    onLogout();
+                  }
+                }}
+                className="text-destructive focus:text-destructive"
+              >
+                <LogOut className="mr-2 h-4 w-4" />
+                Déconnexion
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       {/* Search Bar */}
@@ -48,7 +154,7 @@ const ConversationList = ({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex gap-2 px-3 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto">
+      <div className="flex gap-2 px-2 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto">
         {filters.map((filter) => (
           <Button
             key={filter.id}
@@ -66,44 +172,246 @@ const ConversationList = ({
         ))}
       </div>
 
-      {/* Conversations List */}
+      {/* Content: Tags List or Conversations List */}
       <div className="flex-1 overflow-y-auto">
-        {conversations.map((conversation) => (
-          <div
-            key={conversation.id}
-            onClick={() => onSelect(conversation.id)}
-            className={`p-3 flex items-start gap-3 cursor-pointer hover:bg-chat-sidebar-hover transition-colors ${
-              selectedId === conversation.id ? "bg-chat-sidebar-hover" : ""
-            }`}
-          >
-            <Avatar className="h-12 w-12 flex-shrink-0">
-              <AvatarFallback className="bg-primary text-primary-foreground">
-                {conversation.name.substring(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
+        {activeFilter === "tags" && !selectedTag ? (
+          // Tags List View
+          <div className="p-3">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-foreground">Étiquettes</h3>
+              <Dialog open={isAddTagDialogOpen} onOpenChange={setIsAddTagDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Nouvelle étiquette</DialogTitle>
+                  </DialogHeader>
+                  <div className="space-y-4">
+                    <Input
+                      placeholder="Nom de l'étiquette"
+                      value={newTagName}
+                      onChange={(e) => setNewTagName(e.target.value)}
+                      onKeyPress={(e) => e.key === "Enter" && handleAddTag()}
+                    />
+                    
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-sm font-medium text-foreground">
+                          Couleur
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <div
+                            className="h-5 w-5 rounded-full border border-border"
+                            style={{ backgroundColor: selectedColor }}
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            {selectedColor}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-6 gap-2">
+                        {colorPalette.map((color) => (
+                          <button
+                            key={color}
+                            type="button"
+                            onClick={() => setSelectedColor(color)}
+                            className={`h-10 w-10 rounded-full border-2 transition-all hover:scale-110 ${
+                              selectedColor === color
+                                ? "border-foreground scale-110 ring-2 ring-offset-2 ring-offset-background ring-foreground"
+                                : "border-border"
+                            }`}
+                            style={{ backgroundColor: color }}
+                            aria-label={`Sélectionner la couleur ${color}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="font-semibold text-foreground truncate">{conversation.name}</h3>
-                <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
-                  {conversation.timestamp}
-                </span>
-              </div>
-              
-              <div className="flex items-center justify-between">
-                <p className="text-sm text-muted-foreground truncate">
-                  {conversation.lastMessage || "Aucun message"}
-                </p>
-                {conversation.status === "open" && (
-                  <Badge className="ml-2 bg-chat-status-badge text-white text-xs flex-shrink-0">
-                    Ouvert
-                  </Badge>
-                )}
-              </div>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setIsAddTagDialogOpen(false);
+                          setNewTagName("");
+                          setSelectedColor("#4ECDC4");
+                        }}
+                      >
+                        Annuler
+                      </Button>
+                      <Button onClick={handleAddTag} disabled={!newTagName.trim()}>
+                        Créer
+                      </Button>
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
             </div>
+            {tags.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                <TagIcon className="h-12 w-12 mx-auto mb-2 opacity-50" />
+                <p>Aucune étiquette</p>
+                <p className="text-sm">Créez une étiquette pour organiser vos conversations</p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {tags.map((tag) => {
+                  const count = getTagCount(tag.name);
+                  return (
+                    <div
+                      key={tag.id}
+                      onClick={() => onSelectTag(tag.id)}
+                      className={`p-3 flex items-center justify-between cursor-pointer rounded-lg hover:bg-chat-sidebar-hover transition-colors ${
+                        selectedTag === tag.id ? "bg-chat-sidebar-hover" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <div
+                          className="h-4 w-4 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: tag.color || "#4ECDC4" }}
+                        />
+                        <span className="font-medium text-foreground truncate">{tag.name}</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground ml-2 flex-shrink-0">
+                        {count}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        ))}
+        ) : (
+          // Conversations List View
+          <>
+            {selectedTag && (
+              <div className="p-3 border-b border-border flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onSelectTag(null)}
+                  className="h-8 w-8 p-0"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </Button>
+                <div className="flex items-center gap-2 flex-1">
+                  {(() => {
+                    const tag = tags.find((t) => t.id === selectedTag);
+                    const count = conversations.length;
+                    return (
+                      <>
+                        <div
+                          className="h-4 w-4 rounded-full"
+                          style={{ backgroundColor: tag?.color || "#4ECDC4" }}
+                        />
+                        <span className="font-semibold text-foreground">
+                          {tag?.name || "Étiquette"}
+                        </span>
+                        <span className="text-sm text-muted-foreground">
+                          ({count})
+                        </span>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+            {conversations.length === 0 ? (
+              <div className="flex items-center justify-center h-full text-muted-foreground">
+                <p>Aucune conversation</p>
+              </div>
+            ) : (
+              conversations.map((conversation) => (
+                <div
+                  key={conversation.id}
+                  onClick={() => onSelect(conversation.id)}
+                  className={`p-3 flex items-start gap-3 cursor-pointer hover:bg-chat-sidebar-hover transition-colors ${
+                    selectedId === conversation.id ? "bg-chat-sidebar-hover" : ""
+                  }`}
+                >
+                  <Avatar className="h-12 w-12 flex-shrink-0">
+                    <AvatarFallback className="bg-primary text-primary-foreground">
+                      {conversation.name.substring(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between mb-1">
+                      <h3 className="font-semibold text-foreground truncate">{conversation.name}</h3>
+                      <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
+                        {conversation.timestamp}
+                      </span>
+                    </div>
+                    
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm text-muted-foreground truncate">
+                        {conversation.lastMessage || "Aucun message"}
+                      </p>
+                      {conversation.status === "open" && (
+                        <Badge className="ml-2 bg-chat-status-badge text-white text-xs flex-shrink-0">
+                          Ouvert
+                        </Badge>
+                      )}
+                    </div>
+                    
+                    {/* Tags display */}
+                    {conversation.tags && conversation.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {conversation.tags.map((tagName) => {
+                          const tag = tags.find((t) => t.name === tagName);
+                          return (
+                            <Badge
+                              key={tagName}
+                              className="text-xs"
+                              style={{
+                                backgroundColor: tag?.color || "#4ECDC4",
+                                color: "white",
+                              }}
+                            >
+                              {tagName}
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </>
+        )}
       </div>
+
+      {/* Sheet pour nouvelle discussion */}
+      <NewConversationSheet
+        open={isNewConversationOpen}
+        onOpenChange={setIsNewConversationOpen}
+        onSelectContact={(contact) => {
+          if (onNewConversation) {
+            onNewConversation(contact);
+          }
+        }}
+        existingConversations={allConversations}
+      />
+
+      {/* Dialog Profil Utilisateur */}
+      <UserProfile
+        open={isProfileOpen}
+        onOpenChange={setIsProfileOpen}
+        onLogout={() => {
+          setIsProfileOpen(false);
+          if (onLogout) {
+            onLogout();
+          }
+        }}
+        onSwitchAccount={(accountId) => {
+          if (onSwitchAccount) {
+            onSwitchAccount(accountId);
+          }
+        }}
+      />
     </div>
   );
 };
