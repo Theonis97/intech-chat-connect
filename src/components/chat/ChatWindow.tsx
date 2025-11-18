@@ -141,6 +141,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
   const [audioWaveform, setAudioWaveform] = useState<number[]>([]);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
@@ -161,15 +162,95 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
       status: "read",
     },
   ]);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [messagePage, setMessagePage] = useState(1);
 
-  // Scroll automatique vers le bas
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  // Générer des messages de test pour le scroll infini
+  const generateOlderMessages = (page: number): Message[] => {
+    const messagesPerPage = 10;
+    const olderMessages: Message[] = [];
+    const baseTime = new Date();
+    baseTime.setDate(baseTime.getDate() - page);
+
+    for (let i = 0; i < messagesPerPage; i++) {
+      const messageTime = new Date(baseTime);
+      messageTime.setHours(10 + i, 30 + (i * 2));
+      const sender = i % 3 === 0 ? "user" : "contact";
+      
+      olderMessages.push({
+        id: `old-${page}-${i}`,
+        text: sender === "user" 
+          ? `Message utilisateur ${page}-${i}`
+          : `Message contact ${page}-${i} - Lorem ipsum dolor sit amet, consectetur adipiscing elit.`,
+        sender: sender as "user" | "contact",
+        timestamp: messageTime.toLocaleTimeString("fr-FR", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        status: sender === "user" ? (i % 2 === 0 ? "read" : "delivered") : undefined,
+      });
+    }
+
+    return olderMessages.reverse(); // Plus ancien en premier
+  };
+
+  // Charger plus de messages anciens
+  const loadMoreMessages = async () => {
+    if (isLoadingMore || !hasMoreMessages) return;
+
+    setIsLoadingMore(true);
+    
+    // Simuler un délai de chargement
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    const olderMessages = generateOlderMessages(messagePage + 1);
+    
+    // Simuler la fin des messages après 5 pages
+    if (messagePage >= 5) {
+      setHasMoreMessages(false);
+    }
+
+    setMessages((prev) => [...olderMessages, ...prev]);
+    setMessagePage((prev) => prev + 1);
+    setIsLoadingMore(false);
+  };
+
+  // Détecter le scroll vers le haut
+  const handleScroll = () => {
+    const container = messagesContainerRef.current;
+    if (!container || isLoadingMore || !hasMoreMessages) return;
+
+    // Si on est proche du haut (à moins de 200px), charger plus de messages
+    if (container.scrollTop < 200) {
+      const previousScrollHeight = container.scrollHeight;
+      loadMoreMessages().then(() => {
+        // Préserver la position de scroll après le chargement
+        requestAnimationFrame(() => {
+          if (container) {
+            const newScrollHeight = container.scrollHeight;
+            const scrollDifference = newScrollHeight - previousScrollHeight;
+            container.scrollTop = scrollDifference;
+          }
+        });
+      });
+    }
+  };
+
+  // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
+  const scrollToBottom = (force: boolean = false) => {
+    if (force || !isLoadingMore) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   };
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    // Ne scroll vers le bas que si on n'est pas en train de charger des messages anciens
+    if (!isLoadingMore) {
+      scrollToBottom();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages.length, isLoadingMore]);
 
   // Ajuster la hauteur du textarea automatiquement
   useEffect(() => {
@@ -694,7 +775,28 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-1">
+      <div 
+        ref={messagesContainerRef}
+        className="flex-1 overflow-y-auto p-4 space-y-1"
+        onScroll={handleScroll}
+      >
+        {/* Indicateur de chargement en haut */}
+        {isLoadingMore && (
+          <div className="flex justify-center py-2">
+            <div className="flex items-center gap-2 text-muted-foreground text-sm">
+              <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              <span>Chargement des messages...</span>
+            </div>
+          </div>
+        )}
+
+        {/* Message indiquant qu'il n'y a plus de messages */}
+        {!hasMoreMessages && messages.length > 10 && (
+          <div className="flex justify-center py-2">
+            <span className="text-xs text-muted-foreground">Aucun message plus ancien</span>
+          </div>
+        )}
+
         {messages.map((msg, index) => {
           // Pour l'instant, on affiche le séparateur seulement pour le premier message
           const showDateSeparator = index === 0;

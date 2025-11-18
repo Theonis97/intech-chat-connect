@@ -4,30 +4,51 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, Loader2 } from "lucide-react";
+import { authService } from "@/services/api";
 
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (email && password) {
-      localStorage.setItem("intechChatUser", JSON.stringify({ email }));
-      toast({
-        title: "Connexion réussie",
-        description: "Bienvenue sur Intech Chat",
-      });
-      navigate("/chat");
-    } else {
+    if (!email || !password) {
       toast({
         title: "Erreur",
         description: "Veuillez remplir tous les champs",
         variant: "destructive",
       });
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      const response = await authService.login({ email, password });
+      
+      toast({
+        title: "Connexion réussie",
+        description: `Bienvenue ${response.user.name || response.user.email} !`,
+      });
+      
+      navigate("/chat");
+    } catch (error) {
+      const errorMessage = error instanceof Error 
+        ? error.message 
+        : "Une erreur est survenue lors de la connexion";
+      
+      toast({
+        title: "Erreur de connexion",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -67,8 +88,19 @@ const Login = () => {
             />
           </div>
 
-          <Button type="submit" className="w-full bg-primary hover:bg-primary/90">
-            Se connecter
+          <Button 
+            type="submit" 
+            className="w-full bg-primary hover:bg-primary/90"
+            disabled={isLoading}
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Connexion en cours...
+              </>
+            ) : (
+              "Se connecter"
+            )}
           </Button>
         </form>
       </div>

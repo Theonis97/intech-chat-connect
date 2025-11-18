@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatWindow from "@/components/chat/ChatWindow";
+import { authService } from "@/services/api";
 
 export interface Conversation {
   id: string;
@@ -66,8 +67,8 @@ const Chat = () => {
   ]);
 
   useEffect(() => {
-    const user = localStorage.getItem("intechChatUser");
-    if (!user) {
+    // Vérifier si l'utilisateur est authentifié
+    if (!authService.isAuthenticated()) {
       navigate("/");
     }
   }, [navigate]);
@@ -136,7 +137,7 @@ const Chat = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("intechChatUser");
+    authService.logout();
     navigate("/");
   };
 

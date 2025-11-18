@@ -1,9 +1,9 @@
-import { useState, useEffect } from "react";
-import { User, Mail, Phone, Edit2, Check, X, LogOut, Plus } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { User, Mail, Phone, Edit2, Check, X, LogOut, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -12,23 +12,16 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useToast } from "@/hooks/use-toast";
+import { authService, userService, User as UserType, WhatsAppAccount } from "@/services/api";
 
-export interface WhatsAppAccount {
+export interface WhatsAppAccountDisplay {
   id: string;
   name: string;
   phone: string;
   avatar?: string;
   unreadCount: number;
   isActive: boolean;
-}
-
-export interface UserProfileData {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  avatar?: string;
-  whatsappAccounts: WhatsAppAccount[];
 }
 
 interface UserProfileProps {
@@ -39,122 +32,169 @@ interface UserProfileProps {
 }
 
 const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProfileProps) => {
+  const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [profile, setProfile] = useState<UserProfileData>({
-    id: "1",
-    name: "Mr ASSEL",
-    email: "intechgabon@gmail.com",
-    phone: "+241 12 34 56 78",
-    avatar: undefined,
-    whatsappAccounts: [
-      {
-        id: "wa1",
-        name: "Madame Solde",
-        phone: "+241 12 34 56 78",
-        unreadCount: 5,
-        isActive: true,
-      },
-      {
-        id: "wa2",
-        name: "Intech Gabon",
-        phone: "+241 98 76 54 32",
-        unreadCount: 12,
-        isActive: false,
-      },
-      {
-        id: "wa3",
-        name: "Compte Personnel",
-        phone: "+241 55 44 33 22",
-        unreadCount: 0,
-        isActive: false,
-      },
-    ],
-  });
+  const [isLoading, setIsLoading] = useState(false);
+  const [user, setUser] = useState<UserType | null>(null);
+  const [whatsappAccounts, setWhatsappAccounts] = useState<WhatsAppAccountDisplay[]>([]);
+  
+  const [editedName, setEditedName] = useState("");
+  const [editedEmail, setEditedEmail] = useState("");
+  const [editedPhone, setEditedPhone] = useState("");
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
 
-  const [editedProfile, setEditedProfile] = useState<UserProfileData>(profile);
-
-  // Sauvegarder le profil dans localStorage
-  const saveProfile = (newProfile: UserProfileData) => {
-    localStorage.setItem("userProfile", JSON.stringify(newProfile));
-    setProfile(newProfile);
+  // Transformer les comptes WhatsApp de l'API vers le format d'affichage
+  const transformAccounts = (accounts: WhatsAppAccount[]): WhatsAppAccountDisplay[] => {
+    const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
+    
+    return accounts.map((account) => ({
+      id: account._id,
+      name: account.name,
+      phone: account.phone,
+      unreadCount: 0, // TODO: Récupérer depuis l'API si disponible
+      isActive: activeAccountId === account._id || (account.active && !activeAccountId),
+    }));
   };
 
-  // Charger le profil depuis localStorage au montage
+  // Charger les données utilisateur depuis localStorage
   useEffect(() => {
-    const savedProfile = localStorage.getItem("userProfile");
-    if (savedProfile) {
-      try {
-        const parsed = JSON.parse(savedProfile);
-        setProfile(parsed);
-        setEditedProfile(parsed);
-      } catch (error) {
-        console.error("Erreur lors du chargement du profil:", error);
-        // Sauvegarder le profil par défaut en cas d'erreur
-        saveProfile(profile);
+    if (open) {
+      const userData = authService.getUser();
+      if (userData) {
+        setUser(userData);
+        setEditedName(userData.name || "");
+        setEditedEmail(userData.email || "");
+        setEditedPhone(userData.phone || "");
+        setImagePreview(userData.image ? `${userData.image}` : null);
+        
+        const transformedAccounts = transformAccounts(userData.accounts || []);
+        setWhatsappAccounts(transformedAccounts);
       }
-    } else {
-      // Sauvegarder le profil par défaut si aucun n'existe
-      saveProfile(profile);
     }
-  }, []);
+  }, [open]);
 
   // Charger le compte actif depuis localStorage
   useEffect(() => {
-    const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
-    if (activeAccountId && profile.whatsappAccounts.length > 0) {
-      const updatedAccounts = profile.whatsappAccounts.map((account) => ({
-        ...account,
-        isActive: account.id === activeAccountId,
-      }));
-      const updatedProfile = {
-        ...profile,
-        whatsappAccounts: updatedAccounts,
-      };
-      setProfile(updatedProfile);
-      setEditedProfile(updatedProfile);
+    if (user) {
+      const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
+      const updatedAccounts = transformAccounts(user.accounts || []);
+      setWhatsappAccounts(updatedAccounts);
     }
-  }, []);
+  }, [user]);
 
   const handleEdit = () => {
-    setIsEditing(true);
-    setEditedProfile(profile);
+    if (user) {
+      setIsEditing(true);
+      setEditedName(user.name || "");
+      setEditedEmail(user.email || "");
+      setEditedPhone(user.phone || "");
+      setSelectedImage(null);
+      setImagePreview(user.image ? `${user.image}` : null);
+    }
   };
 
-  const handleSave = () => {
-    saveProfile(editedProfile);
-    setIsEditing(false);
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setSelectedImage(file);
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setImagePreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!user) return;
+
+    setIsLoading(true);
+
+    try {
+      const updateData: {
+        name?: string;
+        email?: string;
+        phone?: string;
+        image?: File;
+      } = {};
+
+      if (editedName !== user.name) {
+        updateData.name = editedName;
+      }
+      if (editedEmail !== user.email) {
+        updateData.email = editedEmail;
+      }
+      if (editedPhone !== (user.phone || "")) {
+        updateData.phone = editedPhone;
+      }
+      if (selectedImage) {
+        updateData.image = selectedImage;
+      }
+
+      const updatedUser = await userService.updateProfile(user._id, updateData);
+      
+      setUser(updatedUser);
+      setIsEditing(false);
+      setSelectedImage(null);
+      
+      toast({
+        title: "Profil mis à jour",
+        description: "Vos informations ont été modifiées avec succès.",
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error 
+        ? error.message 
+        : "Une erreur est survenue lors de la mise à jour";
+      
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleCancel = () => {
-    setEditedProfile(profile);
+    if (user) {
+      setEditedName(user.name || "");
+      setEditedEmail(user.email || "");
+      setEditedPhone(user.phone || "");
+      setSelectedImage(null);
+      setImagePreview(user.image ? `${user.image}` : null);
+    }
     setIsEditing(false);
   };
 
   const handleSwitchAccount = (accountId: string) => {
-    const updatedAccounts = profile.whatsappAccounts.map((account) => ({
+    localStorage.setItem("activeWhatsAppAccount", accountId);
+    
+    const updatedAccounts = whatsappAccounts.map((account) => ({
       ...account,
       isActive: account.id === accountId,
     }));
-
-    const updatedProfile = {
-      ...profile,
-      whatsappAccounts: updatedAccounts,
-    };
-
-    saveProfile(updatedProfile);
+    
+    setWhatsappAccounts(updatedAccounts);
     onSwitchAccount(accountId);
   };
 
-  const activeAccount = profile.whatsappAccounts.find((acc) => acc.isActive);
+  if (!user) {
+    return null;
+  }
+
+  const activeAccount = whatsappAccounts.find((acc) => acc.isActive);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col p-0">
-        <DialogHeader className="p-6 border-b border-border">
+        <DialogHeader className="p-6 border-b border-border flex-shrink-0">
           <DialogTitle className="text-2xl font-semibold">Profil</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 px-6">
+        <div className="flex-1 overflow-y-auto min-h-0 px-6">
           <div className="space-y-6 py-6">
             {/* Section Profil */}
             <div className="space-y-4">
@@ -174,13 +214,34 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
               </div>
 
               <div className="flex items-center gap-4">
-                <Avatar className="h-20 w-20">
-                  <AvatarFallback className="bg-primary text-primary-foreground text-2xl">
-                    {(isEditing ? editedProfile.name : profile.name)
-                      .substring(0, 2)
-                      .toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
+                <div className="relative">
+                  <Avatar className="h-20 w-20">
+                    {imagePreview && (
+                      <AvatarImage src={imagePreview} alt={user.name} />
+                    )}
+                    <AvatarFallback className="bg-primary text-primary-foreground text-2xl">
+                      {user.name.substring(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  {isEditing && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="absolute bottom-0 right-0 h-8 w-8 rounded-full"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Edit2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleImageSelect}
+                  />
+                </div>
                 <div className="flex-1 space-y-2">
                   {isEditing ? (
                     <>
@@ -188,16 +249,14 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
                         <Label htmlFor="name">Nom</Label>
                         <Input
                           id="name"
-                          value={editedProfile.name}
-                          onChange={(e) =>
-                            setEditedProfile({ ...editedProfile, name: e.target.value })
-                          }
+                          value={editedName}
+                          onChange={(e) => setEditedName(e.target.value)}
                         />
                       </div>
                     </>
                   ) : (
                     <div>
-                      <h4 className="text-xl font-semibold">{profile.name}</h4>
+                      <h4 className="text-xl font-semibold">{user.name}</h4>
                     </div>
                   )}
                 </div>
@@ -212,16 +271,14 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
                       <Input
                         id="email"
                         type="email"
-                        value={editedProfile.email}
-                        onChange={(e) =>
-                          setEditedProfile({ ...editedProfile, email: e.target.value })
-                        }
+                        value={editedEmail}
+                        onChange={(e) => setEditedEmail(e.target.value)}
                       />
                     </div>
                   ) : (
                     <div className="flex-1">
                       <p className="text-sm text-muted-foreground">Email</p>
-                      <p className="font-medium">{profile.email}</p>
+                      <p className="font-medium">{user.email}</p>
                     </div>
                   )}
                 </div>
@@ -234,16 +291,14 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
                       <Input
                         id="phone"
                         type="tel"
-                        value={editedProfile.phone}
-                        onChange={(e) =>
-                          setEditedProfile({ ...editedProfile, phone: e.target.value })
-                        }
+                        value={editedPhone}
+                        onChange={(e) => setEditedPhone(e.target.value)}
                       />
                     </div>
                   ) : (
                     <div className="flex-1">
                       <p className="text-sm text-muted-foreground">Numéro de téléphone</p>
-                      <p className="font-medium">{profile.phone}</p>
+                      <p className="font-medium">{user.phone || "Non renseigné"}</p>
                     </div>
                   )}
                 </div>
@@ -251,13 +306,22 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
 
               {isEditing && (
                 <div className="flex gap-2 justify-end pt-2">
-                  <Button variant="outline" onClick={handleCancel}>
+                  <Button variant="outline" onClick={handleCancel} disabled={isLoading}>
                     <X className="h-4 w-4 mr-2" />
                     Annuler
                   </Button>
-                  <Button onClick={handleSave}>
-                    <Check className="h-4 w-4 mr-2" />
-                    Enregistrer
+                  <Button onClick={handleSave} disabled={isLoading}>
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Enregistrement...
+                      </>
+                    ) : (
+                      <>
+                        <Check className="h-4 w-4 mr-2" />
+                        Enregistrer
+                      </>
+                    )}
                   </Button>
                 </div>
               )}
@@ -274,7 +338,12 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
               </div>
 
               <div className="space-y-2">
-                {profile.whatsappAccounts.map((account) => (
+                {whatsappAccounts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground text-center py-4">
+                    Aucun compte WhatsApp lié
+                  </p>
+                ) : (
+                  whatsappAccounts.map((account) => (
                   <div
                     key={account.id}
                     className={`flex items-center gap-3 p-3 rounded-lg border transition-colors cursor-pointer ${
@@ -309,7 +378,8 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
                       </Badge>
                     )}
                   </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -325,7 +395,7 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
               </Button>
             </div>
           </div>
-        </ScrollArea>
+        </div>
       </DialogContent>
     </Dialog>
   );
