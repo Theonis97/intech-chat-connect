@@ -179,6 +179,7 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
     
     setWhatsappAccounts(updatedAccounts);
     onSwitchAccount(accountId);
+    window.location.reload();
   };
 
   if (!user) {

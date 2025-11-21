@@ -1,8 +1,43 @@
-import { useState, useEffect, useRef } from "react";
-import { Search, MoreVertical, Smile, Paperclip, Mic, Send, Tag as TagIcon, Trash2, Check, CheckCheck, Image, Camera, FileText, User, BarChart3, Pencil, X, Pause, Play, ArrowLeft } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  Search,
+  MoreVertical,
+  Smile,
+  Paperclip,
+  Mic,
+  Send,
+  Tag as TagIcon,
+  Trash2,
+  Check,
+  CheckCheck,
+  Image,
+  Camera,
+  FileText,
+  User,
+  BarChart3,
+  Pencil,
+  X,
+  Pause,
+  Play,
+  ArrowLeft,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  authService,
+  facebookGraphService,
+  messageService,
+  Message as APIMessage,
+} from "@/services/api";
+import {
+  socketService,
+  SocketMessage,
+  MessageStatusUpdate,
+} from "@/services/socket";
+import { notificationService } from "@/services/notifications";
+import { cacheService } from "@/services/cache";
+import { useToast } from "@/hooks/use-toast";
 import {
   Popover,
   PopoverContent,
@@ -30,10 +65,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Dialog,
-  DialogContent,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
 
@@ -51,23 +83,30 @@ interface Message {
   text: string;
   sender: "user" | "contact";
   timestamp: string;
-  status?: "sending" | "sent" | "delivered" | "read";
+  status?: "sending" | "sent" | "delivered" | "read" | "failed";
   attachments?: Attachment[];
 }
 
 interface Attachment {
   id: string;
-  file: File;
+  file?: File;
   type: "image" | "video" | "document" | "audio";
   preview?: string;
+  url?: string; // URL du média depuis l'API Graph
   duration?: number; // Durée en secondes pour les messages vocaux
 }
 
 // Composant pour lire les messages vocaux
-const VoiceMessagePlayer = ({ attachment, isSent }: { attachment: Attachment; isSent: boolean }) => {
+const VoiceMessagePlayer = ({
+  attachment,
+  isSent,
+}: {
+  attachment: Attachment;
+  isSent: boolean;
+}) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  
+
   useEffect(() => {
     return () => {
       if (audioRef.current) {
@@ -76,16 +115,17 @@ const VoiceMessagePlayer = ({ attachment, isSent }: { attachment: Attachment; is
       }
     };
   }, []);
-  
+
   const handlePlay = () => {
-    if (attachment.preview) {
+    const audioUrl = attachment.preview || attachment.url;
+    if (audioUrl) {
       if (!audioRef.current) {
-        audioRef.current = new Audio(attachment.preview);
+        audioRef.current = new Audio(audioUrl);
         audioRef.current.onended = () => setIsPlaying(false);
         audioRef.current.onpause = () => setIsPlaying(false);
         audioRef.current.onplay = () => setIsPlaying(true);
       }
-      
+
       if (isPlaying) {
         audioRef.current.pause();
         setIsPlaying(false);
@@ -95,28 +135,52 @@ const VoiceMessagePlayer = ({ attachment, isSent }: { attachment: Attachment; is
       }
     }
   };
-  
+
   return (
     <div className="flex items-center gap-3 p-2 min-w-[200px]">
       <Button
         variant="ghost"
         size="icon"
-        className={`h-10 w-10 rounded-full ${isSent ? "bg-white/20 hover:bg-white/30" : "bg-primary/10 hover:bg-primary/20"}`}
+        className={`h-10 w-10 rounded-full ${
+          isSent
+            ? "bg-white/20 hover:bg-white/30"
+            : "bg-primary/10 hover:bg-primary/20"
+        }`}
         onClick={handlePlay}
       >
         {isPlaying ? (
-          <Pause className={`h-5 w-5 ${isSent ? "text-white" : "text-primary"}`} fill="currentColor" />
+          <Pause
+            className={`h-5 w-5 ${isSent ? "text-white" : "text-primary"}`}
+            fill="currentColor"
+          />
         ) : (
-          <Play className={`h-5 w-5 ${isSent ? "text-white" : "text-primary"}`} fill="currentColor" />
+          <Play
+            className={`h-5 w-5 ${isSent ? "text-white" : "text-primary"}`}
+            fill="currentColor"
+          />
         )}
       </Button>
       <div className="flex-1">
         <div className="flex items-center gap-2">
-          <div className={`flex-1 h-1 rounded-full overflow-hidden ${isSent ? "bg-white/20" : "bg-muted"}`}>
-            <div className={`h-full ${isSent ? "bg-white" : "bg-primary"} w-full`} />
+          <div
+            className={`flex-1 h-1 rounded-full overflow-hidden ${
+              isSent ? "bg-white/20" : "bg-muted"
+            }`}
+          >
+            <div
+              className={`h-full ${isSent ? "bg-white" : "bg-primary"} w-full`}
+            />
           </div>
-          <span className={`text-xs ${isSent ? "text-white/70" : "text-muted-foreground"}`}>
-            {attachment.duration ? `${Math.floor(attachment.duration / 60)}:${String(attachment.duration % 60).padStart(2, '0')}` : '0:00'}
+          <span
+            className={`text-xs ${
+              isSent ? "text-white/70" : "text-muted-foreground"
+            }`}
+          >
+            {attachment.duration
+              ? `${Math.floor(attachment.duration / 60)}:${String(
+                  attachment.duration % 60
+                ).padStart(2, "0")}`
+              : "0:00"}
           </span>
         </div>
       </div>
@@ -124,14 +188,26 @@ const VoiceMessagePlayer = ({ attachment, isSent }: { attachment: Attachment; is
   );
 };
 
-const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversation, onBack, isMobile }: ChatWindowProps) => {
+const ChatWindow = ({
+  conversation,
+  tags,
+  onTagConversation,
+  onDeleteConversation,
+  onBack,
+  isMobile,
+}: ChatWindowProps) => {
+  const { toast } = useToast();
   const [message, setMessage] = useState("");
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
-  const [selectedImage, setSelectedImage] = useState<{ src: string; index: number; allMedia: Array<{ src: string; type: "image" | "video" }> } | null>(null);
-  
+  const [selectedImage, setSelectedImage] = useState<{
+    src: string;
+    index: number;
+    allMedia: Array<{ src: string; type: "image" | "video" }>;
+  } | null>(null);
+
   // États pour l'enregistrement vocal
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -139,7 +215,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioChunks, setAudioChunks] = useState<Blob[]>([]);
   const [audioWaveform, setAudioWaveform] = useState<number[]>([]);
-  
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -153,68 +229,354 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
   const recordingStartTimeRef = useRef<number>(0);
   const pausedTimeRef = useRef<number>(0);
   const totalPausedTimeRef = useRef<number>(0);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "1",
-      text: "Stanley Cup -- Accessoires Offerts Pour vos journées actives et vos moments de détente, 13,500F → Best Deal! 📦 Je commande ici → wa.me/2416628952772",
-      sender: "contact",
-      timestamp: "14:32",
-      status: "read",
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isLoadingInitial, setIsLoadingInitial] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [messagePage, setMessagePage] = useState(1);
 
-  // Générer des messages de test pour le scroll infini
-  const generateOlderMessages = (page: number): Message[] => {
-    const messagesPerPage = 10;
-    const olderMessages: Message[] = [];
-    const baseTime = new Date();
-    baseTime.setDate(baseTime.getDate() - page);
+  // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
+  const scrollToBottom = useCallback(
+    (force: boolean = false) => {
+      if (force || !isLoadingMore) {
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      }
+    },
+    [isLoadingMore]
+  );
 
-    for (let i = 0; i < messagesPerPage; i++) {
-      const messageTime = new Date(baseTime);
-      messageTime.setHours(10 + i, 30 + (i * 2));
-      const sender = i % 3 === 0 ? "user" : "contact";
-      
-      olderMessages.push({
-        id: `old-${page}-${i}`,
-        text: sender === "user" 
-          ? `Message utilisateur ${page}-${i}`
-          : `Message contact ${page}-${i} - Lorem ipsum dolor sit amet, consectetur adipiscing elit.`,
-        sender: sender as "user" | "contact",
-        timestamp: messageTime.toLocaleTimeString("fr-FR", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        status: sender === "user" ? (i % 2 === 0 ? "read" : "delivered") : undefined,
+  // Fonction pour formater la date relative
+  const formatMessageTime = (dateString?: string): string => {
+    if (!dateString)
+      return new Date().toLocaleTimeString("fr-FR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+    // Si c'est aujourd'hui, afficher l'heure
+    if (diffInSeconds < 86400 && date.getDate() === now.getDate()) {
+      return date.toLocaleTimeString("fr-FR", {
+        hour: "2-digit",
+        minute: "2-digit",
       });
     }
 
-    return olderMessages.reverse(); // Plus ancien en premier
+    // Si c'est hier
+    if (diffInSeconds < 172800 && date.getDate() === now.getDate() - 1) {
+      return "Hier";
+    }
+
+    // Sinon, afficher la date
+    return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   };
+
+  // Fonction pour mapper les messages API vers le format UI
+  const mapAPIMessageToUI = useCallback((apiMsg: APIMessage): Message => {
+    const attachments: Attachment[] = [];
+
+    // Si c'est un média, créer un attachment
+    // L'URL du média est déjà gérée par le backend et disponible dans mediaUrl
+    if (apiMsg.type !== "text" && apiMsg.mediaId) {
+      attachments.push({
+        id: apiMsg.mediaId,
+        type:
+          apiMsg.type === "image"
+            ? "image"
+            : apiMsg.type === "video"
+            ? "video"
+            : apiMsg.type === "audio"
+            ? "audio"
+            : "document",
+        url: apiMsg.mediaUrl, // Utiliser directement l'URL du média depuis le backend
+        duration: apiMsg.duration,
+      });
+    }
+
+    return {
+      id: apiMsg._id,
+      text: apiMsg.content || apiMsg.caption || "",
+      sender: apiMsg.sender,
+      timestamp: formatMessageTime(apiMsg.createdAt || apiMsg.updatedAt),
+      status: apiMsg.status,
+      attachments: attachments.length > 0 ? attachments : undefined,
+    };
+  }, []);
+
+  // Charger les messages initiaux
+  const loadInitialMessages = useCallback(async () => {
+    if (!conversation) {
+      setMessages([]);
+      return;
+    }
+
+    // Vérifier le cache avant de faire un appel API
+    const cached = cacheService.getCachedMessages(conversation.id);
+    if (cached && cached.messages.length > 0) {
+      setMessages(cached.messages);
+      setMessagePage(cached.page);
+      setHasMoreMessages(cached.page < cached.totalPages);
+      setIsLoadingInitial(false);
+
+      // Scroll vers le bas après le chargement depuis le cache
+      setTimeout(() => {
+        scrollToBottom(true);
+      }, 100);
+      return;
+    }
+
+    setIsLoadingInitial(true);
+    try {
+      const response = await messageService.getMessages(conversation.id, 1, 50);
+      const uiMessages = response.data.map(mapAPIMessageToUI);
+      setMessages(uiMessages);
+      setMessagePage(1);
+      setHasMoreMessages(response.page < response.totalPages);
+
+      // Mettre en cache les messages
+      cacheService.cacheMessages(
+        conversation.id,
+        uiMessages,
+        1,
+        response.totalPages
+      );
+
+      // Scroll vers le bas après le chargement initial
+      setTimeout(() => {
+        scrollToBottom(true);
+      }, 100);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Une erreur est survenue lors du chargement des messages";
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoadingInitial(false);
+    }
+  }, [conversation, toast, mapAPIMessageToUI, scrollToBottom]);
 
   // Charger plus de messages anciens
   const loadMoreMessages = async () => {
-    if (isLoadingMore || !hasMoreMessages) return;
+    if (!conversation || isLoadingMore || !hasMoreMessages) return;
 
     setIsLoadingMore(true);
-    
-    // Simuler un délai de chargement
-    await new Promise((resolve) => setTimeout(resolve, 500));
 
-    const olderMessages = generateOlderMessages(messagePage + 1);
-    
-    // Simuler la fin des messages après 5 pages
-    if (messagePage >= 5) {
-      setHasMoreMessages(false);
+    try {
+      const response = await messageService.getMessages(
+        conversation.id,
+        messagePage + 1,
+        50
+      );
+
+      const olderMessages = response.data.map(mapAPIMessageToUI);
+
+      // Préserver la position de scroll
+      const container = messagesContainerRef.current;
+      const previousScrollHeight = container?.scrollHeight || 0;
+
+      setMessages((prev) => [...olderMessages, ...prev]);
+      setMessagePage(response.page);
+      setHasMoreMessages(response.page < response.totalPages);
+
+      // Mettre à jour le cache avec les nouveaux messages
+      cacheService.prependMessagesToCache(
+        conversation.id,
+        olderMessages,
+        response.page,
+        response.totalPages
+      );
+
+      // Restaurer la position de scroll après le chargement
+      requestAnimationFrame(() => {
+        if (container) {
+          const newScrollHeight = container.scrollHeight;
+          const scrollDifference = newScrollHeight - previousScrollHeight;
+          container.scrollTop = scrollDifference;
+        }
+      });
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Une erreur est survenue lors du chargement des messages";
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // Charger les messages quand la conversation change
+  useEffect(() => {
+    loadInitialMessages();
+  }, [loadInitialMessages]);
+
+  // Intégration Socket.io pour les nouveaux messages et mises à jour de statut
+  useEffect(() => {
+    if (!conversation?.id) {
+      return;
     }
 
-    setMessages((prev) => [...olderMessages, ...prev]);
-    setMessagePage((prev) => prev + 1);
-    setIsLoadingMore(false);
-  };
+    // Écouter les nouveaux messages
+    const handleNewMessage = (socketMessage: unknown) => {
+      console.log("📨 Nouveau message socket reçu:", socketMessage);
+      // Vérifier que c'est bien un SocketMessage
+      if (!socketMessage || typeof socketMessage !== "object") {
+        console.warn("⚠️ Message socket invalide");
+        return;
+      }
+      const msg = socketMessage as SocketMessage;
+      console.log(
+        "✅ Message parsé - conversation:",
+        msg.conversation,
+        "sender:",
+        msg.sender,
+        "content:",
+        msg.content
+      );
+      // Mapper le message socket vers le format UI
+      const uiMessage = mapAPIMessageToUI(msg as APIMessage);
+      console.log("✅ Message mappé vers UI:", uiMessage);
+
+      // Mettre à jour le cache
+      if (msg.conversation) {
+        cacheService.addMessageToCache(msg.conversation, uiMessage);
+        console.log("✅ Message ajouté au cache");
+      }
+      // Vérifier si le message appartient à la conversation actuelle
+      if (msg.conversation === conversation?.id) {
+        console.log(
+          "✅ Message pour la conversation actuelle, ajout du message"
+        );
+
+        // Vérifier si le message n'existe pas déjà (éviter les doublons)
+        setMessages((prev) => {
+          const exists = prev.some((message) => message.id === msg._id);
+          if (exists) {
+            console.log("⚠️ Message déjà présent, ignoré");
+            return prev;
+          }
+
+          console.log("✅ Ajout du nouveau message à la liste");
+          const newMessages = [...prev, uiMessage];
+
+          return newMessages;
+        });
+
+        // Si le message vient du contact, jouer le son de notification
+        if (msg.sender === "contact") {
+          notificationService.playNotificationSound();
+
+          // Afficher une notification push seulement si la fenêtre n'est pas au premier plan
+          // ou si l'utilisateur n'est pas en train de regarder cette conversation
+          if (document.hidden || !document.hasFocus()) {
+            const messageText = msg.content || msg.caption || "Nouveau message";
+            const conversationName = conversation?.name || "Contact";
+
+            notificationService.showNotification(conversationName, {
+              body: messageText,
+              tag: `conversation-${msg.conversation}`,
+              data: {
+                conversationId: msg.conversation,
+                messageId: msg._id,
+              },
+            });
+          }
+        }
+
+        // Scroll vers le bas pour les nouveaux messages
+        setTimeout(() => {
+          scrollToBottom(true);
+        }, 100);
+      } else {
+        // Si le message n'est pas pour la conversation actuelle, afficher une notification
+        // Seulement si le message vient du contact (pas de l'utilisateur)
+        if (msg.sender === "contact") {
+          const messageText = msg.content || msg.caption || "Nouveau message";
+          const conversationName = conversation?.name || "Contact";
+
+          // Jouer le son de notification
+          notificationService.playNotificationSound();
+
+          // Afficher une notification push
+          notificationService.showNotification(conversationName, {
+            body: messageText,
+            tag: `conversation-${msg.conversation}`,
+            data: {
+              conversationId: msg.conversation,
+              messageId: msg._id,
+            },
+          });
+        }
+      }
+    };
+
+    // Écouter les mises à jour de statut des messages
+    const handleMessageStatusUpdate = (update: unknown) => {
+      // Vérifier que c'est bien un MessageStatusUpdate
+      if (!update || typeof update !== "object") return;
+      const statusUpdate = update as MessageStatusUpdate;
+
+      // Vérifier si la mise à jour concerne la conversation actuelle
+      if (statusUpdate.conversationId === conversation?.id) {
+        setMessages((prev) =>
+          prev.map((message) => {
+            if (message.id === statusUpdate.messageId) {
+              const updatedMessage = {
+                ...message,
+                status: statusUpdate.status,
+              };
+              // Mettre à jour le cache
+              cacheService.updateMessageInCache(
+                conversation.id,
+                statusUpdate.messageId,
+                { status: statusUpdate.status }
+              );
+
+              return updatedMessage;
+            }
+            return message;
+          })
+        );
+      }
+    };
+
+    // Se connecter au socket et s'abonner aux événements
+    const setupSocket = async () => {
+      const socket = await socketService.connect();
+      if (!socket) {
+        console.warn("⚠️ Impossible de se connecter au socket");
+        return;
+      }
+
+      console.log("✅ Socket connecté pour la conversation:", conversation.id);
+
+      // S'abonner aux événements en utilisant les méthodes du service
+      socketService.on("new_message", handleNewMessage);
+      socketService.on("message_status_update", handleMessageStatusUpdate);
+      console.log("✅ Écouteurs socket configurés");
+    };
+
+    setupSocket();
+
+    // Nettoyer les listeners au démontage ou changement de conversation
+    return () => {
+      console.log("🧹 Nettoyage des écouteurs socket");
+      socketService.off("new_message", handleNewMessage);
+      socketService.off("message_status_update", handleMessageStatusUpdate);
+    };
+  }, [conversation?.id, conversation?.name, mapAPIMessageToUI, scrollToBottom]);
 
   // Détecter le scroll vers le haut
   const handleScroll = () => {
@@ -237,41 +599,52 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
     }
   };
 
-  // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
-  const scrollToBottom = (force: boolean = false) => {
-    if (force || !isLoadingMore) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
   useEffect(() => {
     // Ne scroll vers le bas que si on n'est pas en train de charger des messages anciens
-    if (!isLoadingMore) {
+    // et que ce n'est pas le chargement initial
+    if (!isLoadingMore && !isLoadingInitial) {
       scrollToBottom();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages.length, isLoadingMore]);
+  }, [messages.length, isLoadingMore, isLoadingInitial]);
 
   // Ajuster la hauteur du textarea automatiquement
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+      textareaRef.current.style.height = `${Math.min(
+        textareaRef.current.scrollHeight,
+        120
+      )}px`;
     }
   }, [message]);
 
-  // Nettoyer les previews lors du démontage
+  // Nettoyer les previews et URLs blob lors du démontage
   useEffect(() => {
     return () => {
-      // Nettoyer les previews des attachments
+      // Nettoyer les previews et URLs blob des attachments
       attachments.forEach((attachment) => {
         if (attachment.preview) {
           URL.revokeObjectURL(attachment.preview);
         }
+        if (attachment.url && attachment.url.startsWith("blob:")) {
+          URL.revokeObjectURL(attachment.url);
+        }
+      });
+
+      // Nettoyer les URLs blob des messages
+      messages.forEach((msg) => {
+        if (msg.attachments) {
+          msg.attachments.forEach((attachment) => {
+            if (attachment.url && attachment.url.startsWith("blob:")) {
+              URL.revokeObjectURL(attachment.url);
+            }
+          });
+        }
       });
       // Nettoyer l'enregistrement en cours
       if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
+        streamRef.current.getTracks().forEach((track) => track.stop());
       }
       if (audioContextRef.current) {
         audioContextRef.current.close();
@@ -288,7 +661,12 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
     let interval: NodeJS.Timeout | null = null;
     if (isRecording && !isPaused) {
       interval = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - recordingStartTimeRef.current - totalPausedTimeRef.current) / 1000);
+        const elapsed = Math.floor(
+          (Date.now() -
+            recordingStartTimeRef.current -
+            totalPausedTimeRef.current) /
+            1000
+        );
         setRecordingTime(elapsed);
       }, 100);
     }
@@ -302,24 +680,24 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
     if (isRecording && !isPaused && analyserRef.current) {
       const updateWaveform = () => {
         if (!analyserRef.current) return;
-        
+
         const bufferLength = analyserRef.current.frequencyBinCount;
         const dataArray = new Uint8Array(bufferLength);
         analyserRef.current.getByteFrequencyData(dataArray);
-        
+
         // Prendre quelques échantillons pour la forme d'onde
         const samples = 20;
         const step = Math.floor(bufferLength / samples);
         const waveform: number[] = [];
-        
+
         for (let i = 0; i < samples; i++) {
           waveform.push(dataArray[i * step] / 255);
         }
-        
+
         setAudioWaveform(waveform);
         animationFrameRef.current = requestAnimationFrame(updateWaveform);
       };
-      
+
       updateWaveform();
     } else {
       if (animationFrameRef.current) {
@@ -327,7 +705,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
         animationFrameRef.current = null;
       }
     }
-    
+
     return () => {
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
@@ -335,13 +713,16 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
     };
   }, [isRecording, isPaused]);
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, inputType: "image" | "document") => {
+  const handleFileSelect = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    inputType: "image" | "document"
+  ) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
     const newAttachments: Attachment[] = files.map((file) => {
       let type: "image" | "video" | "document" = inputType;
-      
+
       // Détecter automatiquement si c'est une image ou une vidéo
       if (inputType === "image") {
         if (file.type.startsWith("image/")) {
@@ -367,7 +748,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
 
     setAttachments([...attachments, ...newAttachments]);
     setIsAttachmentMenuOpen(false);
-    
+
     // Réinitialiser l'input
     e.target.value = "";
   };
@@ -377,43 +758,219 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
     if (attachment?.preview) {
       URL.revokeObjectURL(attachment.preview);
     }
+    if (attachment?.url && attachment.url.startsWith("blob:")) {
+      URL.revokeObjectURL(attachment.url);
+    }
     setAttachments(attachments.filter((a) => a.id !== id));
   };
 
-  const handleSend = () => {
-    if (message.trim() || attachments.length > 0) {
-      const newMessage: Message = {
-          id: Date.now().toString(),
-        text: message.trim(),
-          sender: "user",
-          timestamp: new Date().toLocaleTimeString("fr-FR", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        status: "sending",
-        attachments: attachments.length > 0 ? [...attachments] : undefined,
-      };
+  // Récupérer le compte WhatsApp actif
+  const getActiveAccount = () => {
+    const user = authService.getUser();
+    if (!user || !user.accounts || user.accounts.length === 0) {
+      return null;
+    }
+    const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
+    const activeAccount =
+      user.accounts.find((acc) => acc._id === activeAccountId) ||
+      user.accounts.find((acc) => acc.active) ||
+      user.accounts[0];
+    return activeAccount;
+  };
 
-      setMessages([...messages, newMessage]);
-      setMessage("");
-      setAttachments([]);
+  const handleSend = async () => {
+    if (!conversation || (!message.trim() && attachments.length === 0)) {
+      return;
+    }
 
-      // Simuler l'envoi et la réception
-      setTimeout(() => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === newMessage.id ? { ...msg, status: "sent" } : msg
-          )
+    const account = getActiveAccount();
+    if (!account || !account.token || !account.phone_id) {
+      toast({
+        title: "Erreur",
+        description:
+          "Aucun compte WhatsApp actif trouvé ou configuration incomplète.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const messageText = message.trim();
+    const messageId = Date.now().toString();
+    const timestamp = new Date().toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    // Créer le message localement avec statut "sending"
+    const newMessage: Message = {
+      id: messageId,
+      text: messageText,
+      sender: "user",
+      timestamp,
+      status: "sending",
+      attachments: attachments.length > 0 ? [...attachments] : undefined,
+    };
+
+    setMessages([...messages, newMessage]);
+
+    const currentMessage = messageText;
+    const currentAttachments = [...attachments];
+    setMessage("");
+    setAttachments([]);
+
+    try {
+      let graphResponse;
+      let mediaId: string | undefined;
+
+      // Si on a des attachments, envoyer les médias
+      let mediaUrl: string | undefined;
+      let mimeType: string | undefined;
+
+      if (currentAttachments.length > 0) {
+        // Pour l'instant, on gère un seul attachment à la fois
+        const attachment = currentAttachments[0];
+
+        // Upload le média vers Facebook Graph API
+        const mediaResponse = await facebookGraphService.uploadMedia(
+          account.phone_id,
+          account.token,
+          attachment.file!
         );
-      }, 500);
+        mediaId = mediaResponse.id;
 
-      setTimeout(() => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === newMessage.id ? { ...msg, status: "delivered" } : msg
-          )
+        // Récupérer l'URL du média et son mimeType depuis l'API Graph
+        try {
+          const mediaInfo = await facebookGraphService.getMediaInfo(
+            mediaId,
+            account.token
+          );
+          mediaUrl = mediaInfo.url;
+          mimeType = mediaInfo.mime_type;
+        } catch (error) {
+          console.error(
+            "Erreur lors de la récupération des infos du média:",
+            error
+          );
+        }
+
+        // Déterminer le type de média
+        let mediaType: "image" | "video" | "document" | "audio" = "document";
+        if (attachment.type === "image") {
+          mediaType = "image";
+        } else if (attachment.type === "video") {
+          mediaType = "video";
+        } else if (attachment.type === "audio") {
+          mediaType = "audio";
+        }
+
+        // Normaliser le numéro de téléphone (enlever les espaces et le +)
+        const normalizedPhone = conversation.phone
+          .replace(/\s+/g, "")
+          .replace(/^\+/, "");
+
+        // Envoyer le message avec le média
+        graphResponse = await facebookGraphService.sendMediaMessage(
+          account.phone_id,
+          account.token,
+          normalizedPhone,
+          mediaResponse.id,
+          mediaType,
+          currentMessage || undefined
         );
-      }, 1000);
+      } else if (currentMessage) {
+        // Normaliser le numéro de téléphone (enlever les espaces et le +)
+        const normalizedPhone = conversation.phone
+          .replace(/\s+/g, "")
+          .replace(/^\+/, "");
+
+        // Envoyer un message texte
+        graphResponse = await facebookGraphService.sendTextMessage(
+          account.phone_id,
+          account.token,
+          normalizedPhone,
+          currentMessage
+        );
+      } else {
+        throw new Error("Aucun contenu à envoyer");
+      }
+
+      // Extraire l'ID du message depuis la réponse Graph API
+      const messageIdFromGraph = graphResponse.messages[0]?.id;
+      if (!messageIdFromGraph) {
+        throw new Error("Aucun ID de message retourné par l'API Graph");
+      }
+
+      // Déterminer le type de message
+      const messageType =
+        currentAttachments.length > 0
+          ? currentAttachments[0].type === "image"
+            ? "image"
+            : currentAttachments[0].type === "video"
+            ? "video"
+            : currentAttachments[0].type === "audio"
+            ? "audio"
+            : "document"
+          : "text";
+
+      // Récupérer l'ID de l'utilisateur connecté
+      const user = authService.getUser();
+      if (!user || !user._id) {
+        throw new Error("Utilisateur non connecté");
+      }
+
+      // Sauvegarder le message dans la base de données
+      const savedMessage = await messageService.createMessage({
+        conversation: conversation.id,
+        messageId: messageIdFromGraph,
+        content: currentMessage || "",
+        type: messageType,
+        mediaId: mediaId,
+        mediaUrl: mediaUrl,
+        caption:
+          currentAttachments.length > 0 && currentMessage
+            ? currentMessage
+            : undefined,
+        user: user._id,
+        sender: "user",
+        token: account.token,
+        mimeType: mimeType,
+      });
+
+      // Mettre à jour le message avec le statut "sent"
+      setMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.id === messageId) {
+            const updatedMessage = {
+              ...msg,
+              id: savedMessage._id,
+              status: "sent" as const,
+            };
+            // Ajouter le message au cache immédiatement
+            if (conversation?.id) {
+              cacheService.addMessageToCache(conversation.id, updatedMessage);
+            }
+
+            return updatedMessage;
+          }
+          return msg;
+        })
+      );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Une erreur est survenue lors de l'envoi du message";
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
+
+      // Retirer le message en erreur du cache et de la liste
+      if (conversation?.id) {
+        cacheService.removeMessageFromCache(conversation.id, messageId);
+      }
+      setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
     }
   };
 
@@ -449,22 +1006,29 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
     // Échapper le HTML existant pour éviter les injections
     const escapeHtml = (str: string) => {
       return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
     };
-    
+
     // Traiter le markdown sur le texte original
-    let result = '';
+    let result = "";
     let i = 0;
-    
+
     while (i < text.length) {
       // Chercher *texte* (simple étoile pour le gras)
-      if (text[i] === '*' && (i === 0 || text[i - 1] !== '*') && (i === text.length - 1 || text[i + 1] !== '*')) {
-        const endIndex = text.indexOf('*', i + 1);
-        if (endIndex !== -1 && (endIndex === text.length - 1 || text[endIndex + 1] !== '*')) {
+      if (
+        text[i] === "*" &&
+        (i === 0 || text[i - 1] !== "*") &&
+        (i === text.length - 1 || text[i + 1] !== "*")
+      ) {
+        const endIndex = text.indexOf("*", i + 1);
+        if (
+          endIndex !== -1 &&
+          (endIndex === text.length - 1 || text[endIndex + 1] !== "*")
+        ) {
           const content = text.substring(i + 1, endIndex);
           if (content.trim().length > 0) {
             result += `<strong>${escapeHtml(content)}</strong>`;
@@ -473,15 +1037,15 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
           }
         }
       }
-      
+
       // Caractère normal
       result += escapeHtml(text[i]);
       i++;
     }
-    
+
     // Préserver les sauts de ligne
-    result = result.replace(/\n/g, '<br />');
-    
+    result = result.replace(/\n/g, "<br />");
+
     return result;
   };
 
@@ -492,19 +1056,34 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
       streamRef.current = stream;
 
       // Créer le contexte audio pour la forme d'onde
-      const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioContextClass =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
       const audioContext = new AudioContextClass();
       audioContextRef.current = audioContext;
-      
+
       const source = audioContext.createMediaStreamSource(stream);
       const analyser = audioContext.createAnalyser();
       analyser.fftSize = 256;
       analyserRef.current = analyser;
       source.connect(analyser);
 
-      // Créer le MediaRecorder
+      // Créer le MediaRecorder avec un format accepté par WhatsApp Business API
+      // Formats acceptés: audio/aac, audio/mp4, audio/mpeg, audio/amr, audio/ogg, audio/opus
+      let mimeType = "audio/webm"; // Par défaut
+      if (MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")) {
+        mimeType = "audio/ogg;codecs=opus";
+      } else if (MediaRecorder.isTypeSupported("audio/ogg")) {
+        mimeType = "audio/ogg";
+      } else if (MediaRecorder.isTypeSupported("audio/mp4")) {
+        mimeType = "audio/mp4";
+      } else if (MediaRecorder.isTypeSupported("audio/webm")) {
+        mimeType = "audio/webm";
+      }
+
       const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4'
+        mimeType: mimeType,
       });
       mediaRecorderRef.current = mediaRecorder;
 
@@ -534,7 +1113,9 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
       setRecordingTime(0);
     } catch (error) {
       console.error("Erreur lors de l'accès au microphone:", error);
-      alert("Impossible d'accéder au microphone. Veuillez vérifier les permissions.");
+      alert(
+        "Impossible d'accéder au microphone. Veuillez vérifier les permissions."
+      );
     }
   };
 
@@ -557,7 +1138,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
   const stopRecording = () => {
     if (mediaRecorderRef.current && streamRef.current) {
       mediaRecorderRef.current.stop();
-      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current.getTracks().forEach((track) => track.stop());
       setIsRecording(false);
       setIsPaused(false);
     }
@@ -576,61 +1157,203 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
   };
 
   const sendVoiceMessage = async () => {
+    if (!conversation) {
+      return;
+    }
+
+    const account = getActiveAccount();
+    if (!account || !account.token || !account.phone_id) {
+      toast({
+        title: "Erreur",
+        description:
+          "Aucun compte WhatsApp actif trouvé ou configuration incomplète.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     // Attendre que le blob soit disponible
     let blobToSend = audioBlob;
     if (!blobToSend && audioChunks.length > 0) {
-      const mimeType = mediaRecorderRef.current?.mimeType || 'audio/webm';
+      const mimeType = mediaRecorderRef.current?.mimeType || "audio/webm";
       blobToSend = new Blob(audioChunks, { type: mimeType });
     }
-    
-    if (blobToSend) {
-      const duration = recordingTime;
-      const audioFile = new File([blobToSend], `voice-message-${Date.now()}.${blobToSend.type.includes('webm') ? 'webm' : 'mp4'}`, {
-        type: blobToSend.type
+
+    if (!blobToSend) {
+      return;
+    }
+
+    const duration = recordingTime;
+
+    // Déterminer l'extension et le type MIME selon le format enregistré
+    // WhatsApp Business API accepte: audio/aac, audio/mp4, audio/mpeg, audio/amr, audio/ogg, audio/opus
+    let fileExtension = "ogg";
+    let mimeType = "audio/ogg";
+
+    const recordedMimeType =
+      mediaRecorderRef.current?.mimeType || blobToSend.type;
+    if (recordedMimeType.includes("ogg") || recordedMimeType.includes("opus")) {
+      fileExtension = "ogg";
+      mimeType = "audio/ogg";
+    } else if (recordedMimeType.includes("mp4")) {
+      fileExtension = "mp4";
+      mimeType = "audio/mp4";
+    } else if (recordedMimeType.includes("webm")) {
+      // webm n'est pas accepté, on va le convertir en ogg
+      // Pour l'instant, on utilise ogg comme fallback
+      fileExtension = "ogg";
+      mimeType = "audio/ogg";
+    }
+
+    const audioFile = new File(
+      [blobToSend],
+      `voice-message-${Date.now()}.${fileExtension}`,
+      {
+        type: mimeType,
+      }
+    );
+
+    const audioAttachment: Attachment = {
+      id: Date.now().toString(),
+      file: audioFile,
+      type: "audio",
+      duration: duration,
+      preview: URL.createObjectURL(blobToSend),
+    };
+
+    const messageId = Date.now().toString();
+    const timestamp = new Date().toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const newMessage: Message = {
+      id: messageId,
+      text: "",
+      sender: "user",
+      timestamp,
+      status: "sending",
+      attachments: [audioAttachment],
+    };
+
+    setMessages([...messages, newMessage]);
+
+    // Ajouter le message au cache immédiatement
+    if (conversation?.id) {
+      cacheService.addMessageToCache(conversation.id, newMessage);
+    }
+
+    const currentBlob = blobToSend;
+    setAudioBlob(null);
+    setAudioChunks([]);
+    setRecordingTime(0);
+    setAudioWaveform([]);
+
+    try {
+      // Upload le média audio vers Facebook Graph API
+      const mediaResponse = await facebookGraphService.uploadMedia(
+        account.phone_id,
+        account.token,
+        audioFile
+      );
+
+      // Récupérer l'URL du média et son mimeType depuis l'API Graph
+      let mediaUrl: string | undefined;
+      let mimeType: string | undefined;
+      try {
+        const mediaInfo = await facebookGraphService.getMediaInfo(
+          mediaResponse.id,
+          account.token
+        );
+        mediaUrl = mediaInfo.url;
+        mimeType = mediaInfo.mime_type;
+      } catch (error) {
+        console.error(
+          "Erreur lors de la récupération des infos du média:",
+          error
+        );
+      }
+
+      // Normaliser le numéro de téléphone (enlever les espaces et le +)
+      const normalizedPhone = conversation.phone
+        .replace(/\s+/g, "")
+        .replace(/^\+/, "");
+
+      // Envoyer le message audio
+      const graphResponse = await facebookGraphService.sendMediaMessage(
+        account.phone_id,
+        account.token,
+        normalizedPhone,
+        mediaResponse.id,
+        "audio"
+      );
+
+      // Extraire l'ID du message depuis la réponse Graph API
+      const messageIdFromGraph = graphResponse.messages[0]?.id;
+      if (!messageIdFromGraph) {
+        throw new Error("Aucun ID de message retourné par l'API Graph");
+      }
+
+      // Récupérer l'ID de l'utilisateur connecté
+      const user = authService.getUser();
+      if (!user || !user._id) {
+        throw new Error("Utilisateur non connecté");
+      }
+
+      // Sauvegarder le message dans la base de données
+      const savedMessage = await messageService.createMessage({
+        conversation: conversation.id,
+        messageId: messageIdFromGraph,
+        content: "",
+        type: "audio",
+        mediaId: mediaResponse.id,
+        mediaUrl: mediaUrl,
+        user: user._id,
+        sender: "user",
+        token: account.token,
+        mimeType: mimeType,
       });
 
-      const audioAttachment: Attachment = {
-        id: Date.now().toString(),
-        file: audioFile,
-        type: "audio",
-        duration: duration,
-        preview: URL.createObjectURL(blobToSend),
-      };
+      // Mettre à jour le message avec le statut "sent"
+      setMessages((prev) =>
+        prev.map((msg) => {
+          if (msg.id === messageId) {
+            const updatedMessage = {
+              ...msg,
+              id: savedMessage._id,
+              status: "sent" as const,
+            };
 
-      const newMessage: Message = {
-        id: Date.now().toString(),
-        text: "",
-        sender: "user",
-        timestamp: new Date().toLocaleTimeString("fr-FR", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        status: "sending",
-        attachments: [audioAttachment],
-      };
+            // Mettre à jour le cache avec le message final
+            if (conversation?.id) {
+              cacheService.updateMessageInCache(
+                conversation.id,
+                savedMessage._id,
+                { status: "sent" }
+              );
+            }
 
-      setMessages([...messages, newMessage]);
-      setAudioBlob(null);
-      setAudioChunks([]);
-      setRecordingTime(0);
-      setAudioWaveform([]);
+            return updatedMessage;
+          }
+          return msg;
+        })
+      );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Une erreur est survenue lors de l'envoi du message vocal";
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
 
-      // Simuler l'envoi
-      setTimeout(() => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === newMessage.id ? { ...msg, status: "sent" } : msg
-          )
-        );
-      }, 500);
-
-      setTimeout(() => {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === newMessage.id ? { ...msg, status: "delivered" } : msg
-          )
-        );
-      }, 1000);
+      // Retirer le message en erreur du cache et de la liste
+      if (conversation?.id) {
+        cacheService.removeMessageFromCache(conversation.id, messageId);
+      }
+      setMessages((prev) => prev.filter((msg) => msg.id !== messageId));
     }
   };
 
@@ -639,7 +1362,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
       // Si il y a du texte ou des pièces jointes, ne pas démarrer l'enregistrement
       return;
     }
-    
+
     if (!isRecording) {
       startRecording();
     }
@@ -659,7 +1382,9 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
   }
 
   return (
-    <div className={`${isMobile ? "w-full" : "flex-1"} flex flex-col bg-chat-bg`}>
+    <div
+      className={`${isMobile ? "w-full" : "flex-1"} flex flex-col bg-chat-bg`}
+    >
       {/* Chat Header */}
       <div className="bg-chat-header p-3 flex items-center gap-3">
         {/* Bouton retour sur mobile */}
@@ -678,28 +1403,38 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
             {conversation.name.substring(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
-        
+
         <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-white truncate">{conversation.name}</h3>
+          <h3 className="font-semibold text-white truncate">
+            {conversation.name}
+          </h3>
           <p className="text-sm text-white/70 truncate">{conversation.phone}</p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" className="text-white hover:bg-white/10">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-white hover:bg-white/10"
+          >
             <Search className="h-5 w-5" />
           </Button>
           {conversation && (
             <>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="text-white hover:bg-white/10">
-            <MoreVertical className="h-5 w-5" />
-          </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-white hover:bg-white/10"
+                  >
+                    <MoreVertical className="h-5 w-5" />
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuLabel>Actions</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  
+
                   {/* Menu Étiquettes */}
                   {tags.length > 0 ? (
                     <DropdownMenuSub>
@@ -709,17 +1444,22 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent>
                         {tags.map((tag) => {
-                          const isTagged = conversation.tags?.includes(tag.name) || false;
+                          const isTagged =
+                            conversation.tags?.includes(tag.name) || false;
                           return (
                             <DropdownMenuCheckboxItem
                               key={tag.id}
                               checked={isTagged}
-                              onCheckedChange={() => onTagConversation(conversation.id, tag.id)}
+                              onCheckedChange={() =>
+                                onTagConversation(conversation.id, tag.id)
+                              }
                               className="flex items-center gap-2"
                             >
                               <div
                                 className="h-3 w-3 rounded-full"
-                                style={{ backgroundColor: tag.color || "#4ECDC4" }}
+                                style={{
+                                  backgroundColor: tag.color || "#4ECDC4",
+                                }}
                               />
                               {tag.name}
                             </DropdownMenuCheckboxItem>
@@ -733,7 +1473,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                       Aucune étiquette disponible
                     </DropdownMenuItem>
                   )}
-                  
+
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"
@@ -746,13 +1486,19 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
               </DropdownMenu>
 
               {/* Dialog de confirmation de suppression */}
-              <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+              <AlertDialog
+                open={showDeleteDialog}
+                onOpenChange={setShowDeleteDialog}
+              >
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Supprimer la conversation</AlertDialogTitle>
+                    <AlertDialogTitle>
+                      Supprimer la conversation
+                    </AlertDialogTitle>
                     <AlertDialogDescription>
                       Êtes-vous sûr de vouloir supprimer la conversation avec{" "}
-                      <strong>{conversation.name}</strong> ? Cette action est irréversible.
+                      <strong>{conversation.name}</strong> ? Cette action est
+                      irréversible.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -775,13 +1521,23 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
       </div>
 
       {/* Messages Area */}
-      <div 
+      <div
         ref={messagesContainerRef}
         className="flex-1 overflow-y-auto p-4 space-y-1"
         onScroll={handleScroll}
       >
+        {/* Indicateur de chargement initial */}
+        {isLoadingInitial && (
+          <div className="flex justify-center items-center h-full">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <div className="h-6 w-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              <span>Chargement des messages...</span>
+            </div>
+          </div>
+        )}
+
         {/* Indicateur de chargement en haut */}
-        {isLoadingMore && (
+        {!isLoadingInitial && isLoadingMore && (
           <div className="flex justify-center py-2">
             <div className="flex items-center gap-2 text-muted-foreground text-sm">
               <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -791,190 +1547,252 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
         )}
 
         {/* Message indiquant qu'il n'y a plus de messages */}
-        {!hasMoreMessages && messages.length > 10 && (
+        {!isLoadingInitial && !hasMoreMessages && messages.length > 10 && (
           <div className="flex justify-center py-2">
-            <span className="text-xs text-muted-foreground">Aucun message plus ancien</span>
+            <span className="text-xs text-muted-foreground">
+              Aucun message plus ancien
+            </span>
           </div>
         )}
 
-        {messages.map((msg, index) => {
-          // Pour l'instant, on affiche le séparateur seulement pour le premier message
-          const showDateSeparator = index === 0;
-          
-          return (
-            <div key={msg.id}>
-              {showDateSeparator && (
-                <div className="flex justify-center my-4">
-                  <span className="text-xs text-muted-foreground bg-chat-bg px-2 py-1 rounded-full">
-                    {new Date().toLocaleDateString("fr-FR", {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                    })}
-                  </span>
-                </div>
-              )}
-              <div
-                className={`flex ${msg.sender === "user" ? "justify-end" : "justify-start"} mb-1`}
-          >
-            <div
-                  className={`max-w-[65%] rounded-lg px-3 py-2 ${
-                msg.sender === "user"
-                      ? "bg-chat-bubble-sent text-white rounded-tr-none"
-                      : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
-                  }`}
+        {/* Message vide */}
+        {!isLoadingInitial && messages.length === 0 && (
+          <div className="flex justify-center items-center h-full">
+            <span className="text-muted-foreground">Aucun message</span>
+          </div>
+        )}
+
+        {!isLoadingInitial &&
+          messages.map((msg, index) => {
+            // Pour l'instant, on affiche le séparateur seulement pour le premier message
+            const showDateSeparator = index === 0;
+
+            return (
+              <div key={msg.id}>
+                {showDateSeparator && (
+                  <div className="flex justify-center my-4">
+                    <span className="text-xs text-muted-foreground bg-chat-bg px-2 py-1 rounded-full">
+                      {new Date().toLocaleDateString("fr-FR", {
+                        weekday: "long",
+                        day: "numeric",
+                        month: "long",
+                      })}
+                    </span>
+                  </div>
+                )}
+                <div
+                  className={`flex ${
+                    msg.sender === "user" ? "justify-end" : "justify-start"
+                  } mb-1`}
                 >
-                  {/* Pièces jointes */}
-                  {msg.attachments && msg.attachments.length > 0 && (() => {
-                    const images = msg.attachments.filter(a => a.type === "image" && a.preview);
-                    const videos = msg.attachments.filter(a => a.type === "video" && a.preview);
-                    const documents = msg.attachments.filter(a => a.type === "document");
-                    
-                    // Combiner images et vidéos pour la galerie
-                    const media = [
-                      ...images.map(a => ({ ...a, mediaType: "image" as const })),
-                      ...videos.map(a => ({ ...a, mediaType: "video" as const }))
-                    ];
-                    const mediaUrls = media.map(m => ({
-                      src: m.preview!,
-                      type: m.mediaType
-                    }));
-                    
-                    return (
-                      <div className="mb-2 space-y-2">
-                        {/* Galerie d'images et vidéos */}
-                        {media.length > 0 && (
-                          <div 
-                            className={`grid gap-1 rounded-lg overflow-hidden ${
-                              media.length === 1 ? "grid-cols-1" :
-                              media.length === 2 ? "grid-cols-2" :
-                              media.length === 3 ? "grid-cols-2 grid-rows-2" :
-                              "grid-cols-2 grid-rows-2"
-                            }`}
-                            style={{
-                              maxWidth: media.length === 1 ? "250px" : "280px",
-                              width: "100%"
-                            }}
-                          >
-                            {media.slice(0, 4).map((attachment, idx) => {
-                              const isFirstInThree = media.length === 3 && idx === 0;
-                              return (
-                                <div
-                                  key={attachment.id}
-                                  className={`relative cursor-pointer group ${
-                                    isFirstInThree ? "row-span-2" : ""
-                                  }`}
-                                  style={{
-                                    aspectRatio: isFirstInThree ? "1" : "1"
-                                  }}
-                                  onClick={() => setSelectedImage({
-                                    src: attachment.preview!,
-                                    index: idx,
-                                    allMedia: mediaUrls
-                                  })}
-                                >
-                                  {attachment.mediaType === "image" ? (
-                                    <img
-                                      src={attachment.preview}
-                                      alt={attachment.file.name}
-                                      className="w-full h-full object-cover rounded"
-                                    />
-                                  ) : (
-                                    <>
-                                      <video
-                                        src={attachment.preview}
-                                        className="w-full h-full object-cover rounded"
-                                      />
-                                      <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded">
-                                        <div className="bg-black/50 rounded-full p-3">
-                                          <svg className="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24">
-                                            <path d="M8 5v14l11-7z"/>
-                                          </svg>
-                                        </div>
-                                      </div>
-                                    </>
-                                  )}
-                                  {media.length > 4 && idx === 3 && (
-                                    <div 
-                                      className="absolute inset-0 bg-black/60 flex items-center justify-center rounded cursor-pointer"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSelectedImage({
-                                          src: mediaUrls[4].src,
-                                          index: 4,
-                                          allMedia: mediaUrls
-                                        });
+                  <div
+                    className={`max-w-[65%] rounded-lg px-3 py-2 ${
+                      msg.sender === "user"
+                        ? "bg-chat-bubble-sent text-white rounded-tr-none"
+                        : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
+                    }`}
+                  >
+                    {/* Pièces jointes */}
+                    {msg.attachments &&
+                      msg.attachments.length > 0 &&
+                      (() => {
+                        const images = msg.attachments.filter(
+                          (a) => a.type === "image" && (a.preview || a.url)
+                        );
+                        const videos = msg.attachments.filter(
+                          (a) => a.type === "video" && (a.preview || a.url)
+                        );
+                        const documents = msg.attachments.filter(
+                          (a) => a.type === "document"
+                        );
+
+                        // Combiner images et vidéos pour la galerie
+                        const media = [
+                          ...images.map((a) => ({
+                            ...a,
+                            mediaType: "image" as const,
+                          })),
+                          ...videos.map((a) => ({
+                            ...a,
+                            mediaType: "video" as const,
+                          })),
+                        ];
+                        const mediaUrls = media.map((m) => ({
+                          src: m.preview || m.url || "",
+                          type: m.mediaType,
+                        }));
+
+                        return (
+                          <div className="mb-2 space-y-2">
+                            {/* Galerie d'images et vidéos */}
+                            {media.length > 0 && (
+                              <div
+                                className={`grid gap-1 rounded-lg overflow-hidden ${
+                                  media.length === 1
+                                    ? "grid-cols-1"
+                                    : media.length === 2
+                                    ? "grid-cols-2"
+                                    : media.length === 3
+                                    ? "grid-cols-2 grid-rows-2"
+                                    : "grid-cols-2 grid-rows-2"
+                                }`}
+                                style={{
+                                  maxWidth:
+                                    media.length === 1 ? "250px" : "280px",
+                                  width: "100%",
+                                }}
+                              >
+                                {media.slice(0, 4).map((attachment, idx) => {
+                                  const isFirstInThree =
+                                    media.length === 3 && idx === 0;
+                                  return (
+                                    <div
+                                      key={attachment.id}
+                                      className={`relative cursor-pointer group ${
+                                        isFirstInThree ? "row-span-2" : ""
+                                      }`}
+                                      style={{
+                                        aspectRatio: isFirstInThree ? "1" : "1",
                                       }}
+                                      onClick={() =>
+                                        setSelectedImage({
+                                          src:
+                                            attachment.preview ||
+                                            attachment.url ||
+                                            "",
+                                          index: idx,
+                                          allMedia: mediaUrls,
+                                        })
+                                      }
                                     >
-                                      <span className="text-white font-semibold text-2xl">
-                                        +{media.length - 4}
-                                      </span>
+                                      {attachment.mediaType === "image" ? (
+                                        <img
+                                          src={
+                                            attachment.preview || attachment.url
+                                          }
+                                          alt={attachment.file?.name || "Image"}
+                                          className="w-full h-full object-cover rounded"
+                                        />
+                                      ) : (
+                                        <>
+                                          <video
+                                            src={
+                                              attachment.preview ||
+                                              attachment.url
+                                            }
+                                            className="w-full h-full object-cover rounded"
+                                          />
+                                          <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded">
+                                            <div className="bg-black/50 rounded-full p-3">
+                                              <svg
+                                                className="w-8 h-8 text-white"
+                                                fill="currentColor"
+                                                viewBox="0 0 24 24"
+                                              >
+                                                <path d="M8 5v14l11-7z" />
+                                              </svg>
+                                            </div>
+                                          </div>
+                                        </>
+                                      )}
+                                      {media.length > 4 && idx === 3 && (
+                                        <div
+                                          className="absolute inset-0 bg-black/60 flex items-center justify-center rounded cursor-pointer"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedImage({
+                                              src: mediaUrls[4].src,
+                                              index: 4,
+                                              allMedia: mediaUrls,
+                                            });
+                                          }}
+                                        >
+                                          <span className="text-white font-semibold text-2xl">
+                                            +{media.length - 4}
+                                          </span>
+                                        </div>
+                                      )}
                                     </div>
-                                  )}
-                                </div>
-                              );
-                            })}
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Documents */}
+                            {documents.map((attachment) => (
+                              <div
+                                key={attachment.id}
+                                className="flex items-center gap-2 p-2 bg-background/50 rounded"
+                              >
+                                <FileText className="h-5 w-5" />
+                                <span className="text-xs truncate">
+                                  {attachment.file?.name || "Document"}
+                                </span>
+                              </div>
+                            ))}
+
+                            {/* Messages vocaux */}
+                            {msg.attachments
+                              ?.filter((a) => a.type === "audio")
+                              .map((attachment) => (
+                                <VoiceMessagePlayer
+                                  key={attachment.id}
+                                  attachment={attachment}
+                                  isSent={msg.sender === "user"}
+                                />
+                              ))}
                           </div>
-                        )}
-                        
-                        {/* Documents */}
-                        {documents.map((attachment) => (
-                          <div key={attachment.id} className="flex items-center gap-2 p-2 bg-background/50 rounded">
-                            <FileText className="h-5 w-5" />
-                            <span className="text-xs truncate">{attachment.file.name}</span>
-                          </div>
-                        ))}
-                        
-                        {/* Messages vocaux */}
-                        {msg.attachments?.filter(a => a.type === "audio").map((attachment) => (
-                          <VoiceMessagePlayer
-                            key={attachment.id}
-                            attachment={attachment}
-                            isSent={msg.sender === "user"}
-                          />
-                        ))}
-                      </div>
-                    );
-                  })()}
-                  
-                  {/* Texte du message avec formatage markdown */}
-                  {msg.text && (
-                    <p 
-                      className={`text-sm whitespace-pre-wrap break-words ${
-                        msg.sender === "user" ? "text-white" : "text-foreground"
-                      }`}
-                      dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.text) }}
-                    />
-                  )}
-                  
-                  <div className="flex items-center justify-end gap-1 mt-1">
-                    <span className={`text-xs ${
-                      msg.sender === "user" ? "text-white/70" : "text-muted-foreground"
-                    }`}>
-                {msg.timestamp}
-              </span>
-                    {msg.sender === "user" && (
-                      <span className="text-xs ml-1">
-                        {msg.status === "sending" && (
-                          <span className="text-white/70 animate-pulse">⏱</span>
-                        )}
-                        {msg.status === "sent" && (
-                          <Check className="h-3 w-3 text-white/70" />
-                        )}
-                        {msg.status === "delivered" && (
-                          <CheckCheck className="h-3 w-3 text-white/70" />
-                        )}
-                        {msg.status === "read" && (
-                          <CheckCheck className="h-3 w-3 text-blue-300" />
-                        )}
-                      </span>
+                        );
+                      })()}
+
+                    {/* Texte du message avec formatage markdown */}
+                    {msg.text && (
+                      <p
+                        className={`text-sm whitespace-pre-wrap break-words ${
+                          msg.sender === "user"
+                            ? "text-white"
+                            : "text-foreground"
+                        }`}
+                        dangerouslySetInnerHTML={{
+                          __html: parseMarkdown(msg.text),
+                        }}
+                      />
                     )}
+
+                    <div className="flex items-center justify-end gap-1 mt-1">
+                      <span
+                        className={`text-xs ${
+                          msg.sender === "user"
+                            ? "text-white/70"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {msg.timestamp}
+                      </span>
+                      {msg.sender === "user" && (
+                        <span className="text-xs ml-1">
+                          {msg.status === "sending" && (
+                            <span className="text-white/70 animate-pulse">
+                              ⏱
+                            </span>
+                          )}
+                          {msg.status === "sent" && (
+                            <Check className="h-3 w-3 text-white/70" />
+                          )}
+                          {msg.status === "delivered" && (
+                            <CheckCheck className="h-3 w-3 text-white/70" />
+                          )}
+                          {msg.status === "read" && (
+                            <CheckCheck className="h-3 w-3 text-blue-300" />
+                          )}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
         <div ref={messagesEndRef} />
       </div>
 
@@ -993,15 +1811,16 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
               >
                 <Trash2 className="h-5 w-5 text-destructive" />
               </Button>
-              
+
               {/* Indicateur et timer */}
               <div className="flex items-center gap-2 flex-1">
                 <div className="h-3 w-3 rounded-full bg-destructive animate-pulse" />
                 <span className="text-sm font-medium">
-                  {Math.floor(recordingTime / 60)}:{String(recordingTime % 60).padStart(2, '0')}
+                  {Math.floor(recordingTime / 60)}:
+                  {String(recordingTime % 60).padStart(2, "0")}
                 </span>
               </div>
-              
+
               {/* Forme d'onde */}
               <div className="flex items-center gap-1 h-8 flex-1 max-w-[200px]">
                 {audioWaveform.length > 0 ? (
@@ -1011,7 +1830,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                       className="flex-1 bg-primary rounded-full transition-all"
                       style={{
                         height: `${Math.max(4, value * 100)}%`,
-                        minHeight: '4px',
+                        minHeight: "4px",
                       }}
                     />
                   ))
@@ -1021,13 +1840,13 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                       <div
                         key={index}
                         className="flex-1 bg-muted rounded-full"
-                        style={{ height: '4px' }}
+                        style={{ height: "4px" }}
                       />
                     ))}
                   </div>
                 )}
               </div>
-              
+
               {/* Bouton pause/reprendre */}
               <Button
                 variant="ghost"
@@ -1041,7 +1860,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                   <Pause className="h-5 w-5" />
                 )}
               </Button>
-              
+
               {/* Bouton envoyer */}
               <Button
                 onClick={() => {
@@ -1059,7 +1878,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
             </div>
           </div>
         )}
-        
+
         {/* Aperçu des pièces jointes */}
         {attachments.length > 0 && !isRecording && (
           <div className="p-2 border-b border-border">
@@ -1120,31 +1939,42 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
             </div>
           </div>
         )}
-        
+
         <div className="p-2 flex items-end gap-2">
           {/* Sélecteur d'emojis */}
           <Popover open={isEmojiPickerOpen} onOpenChange={setIsEmojiPickerOpen}>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="text-muted-foreground flex-shrink-0">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground flex-shrink-0"
+              >
                 <Smile className="h-5 w-5" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent 
-              side="top" 
-              align="start" 
+            <PopoverContent
+              side="top"
+              align="start"
               sideOffset={8}
               className="w-[380px] p-0 h-[420px] overflow-hidden border shadow-lg rounded-lg"
             >
               <EmojiPicker onEmojiSelect={handleEmojiSelect} />
             </PopoverContent>
           </Popover>
-          
+
           {/* Menu de pièces jointes */}
-          <Popover open={isAttachmentMenuOpen} onOpenChange={setIsAttachmentMenuOpen}>
+          <Popover
+            open={isAttachmentMenuOpen}
+            onOpenChange={setIsAttachmentMenuOpen}
+          >
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="text-muted-foreground flex-shrink-0">
-          <Paperclip className="h-5 w-5" />
-        </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground flex-shrink-0"
+              >
+                <Paperclip className="h-5 w-5" />
+              </Button>
             </PopoverTrigger>
             <PopoverContent side="top" align="start" className="w-64 p-2">
               <div className="space-y-1">
@@ -1215,7 +2045,7 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
             className="hidden"
             onChange={(e) => handleFileSelect(e, "document")}
           />
-          
+
           {!isRecording && (
             <div className="flex-1 flex items-end gap-2 bg-muted rounded-3xl px-4 py-2 min-h-[44px] max-h-[120px] overflow-hidden">
               <Textarea
@@ -1239,21 +2069,24 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
               <Send className="h-5 w-5" />
             </Button>
           ) : (
-            <Button 
-              variant="ghost" 
-              size="icon" 
+            <Button
+              variant="ghost"
+              size="icon"
               className="text-muted-foreground rounded-full flex-shrink-0 h-11 w-11"
               onClick={handleMicClick}
             >
               <Mic className="h-5 w-5" />
             </Button>
           )}
-      </div>
+        </div>
       </div>
 
       {/* Dialog pour afficher l'image/vidéo en grand */}
-      <Dialog open={selectedImage !== null} onOpenChange={(open) => !open && setSelectedImage(null)}>
-        <DialogContent 
+      <Dialog
+        open={selectedImage !== null}
+        onOpenChange={(open) => !open && setSelectedImage(null)}
+      >
+        <DialogContent
           className="max-w-[95vw] w-full p-0 bg-transparent border-none shadow-none [&>button]:hidden"
           onPointerDownOutside={(e) => {
             // Permettre la fermeture en cliquant sur l'overlay
@@ -1296,11 +2129,14 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                     className="absolute left-4 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70 text-white rounded-full h-12 w-12 z-10"
                     onClick={(e) => {
                       e.stopPropagation();
-                      const prevIndex = selectedImage.index > 0 ? selectedImage.index - 1 : selectedImage.allMedia.length - 1;
+                      const prevIndex =
+                        selectedImage.index > 0
+                          ? selectedImage.index - 1
+                          : selectedImage.allMedia.length - 1;
                       setSelectedImage({
                         ...selectedImage,
                         src: selectedImage.allMedia[prevIndex].src,
-                        index: prevIndex
+                        index: prevIndex,
                       });
                     }}
                   >
@@ -1312,11 +2148,14 @@ const ChatWindow = ({ conversation, tags, onTagConversation, onDeleteConversatio
                     className="absolute right-4 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70 text-white rounded-full h-12 w-12 z-10"
                     onClick={(e) => {
                       e.stopPropagation();
-                      const nextIndex = selectedImage.index < selectedImage.allMedia.length - 1 ? selectedImage.index + 1 : 0;
+                      const nextIndex =
+                        selectedImage.index < selectedImage.allMedia.length - 1
+                          ? selectedImage.index + 1
+                          : 0;
                       setSelectedImage({
                         ...selectedImage,
                         src: selectedImage.allMedia[nextIndex].src,
-                        index: nextIndex
+                        index: nextIndex,
                       });
                     }}
                   >

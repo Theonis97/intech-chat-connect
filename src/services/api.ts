@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "https://d89541ae55d1.ngrok-free.app";
+const API_BASE_URL = "http://localhost:3003";
 
 export interface WhatsAppAccount {
   _id: string;
@@ -44,6 +44,119 @@ export interface UpdateUserRequest {
 export interface LoginRequest {
   email: string;
   password: string;
+}
+
+export interface Contact {
+  _id: string;
+  name: string;
+  phone: string;
+  account: string;
+  image?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ContactsResponse {
+  data: Contact[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface CreateContactRequest {
+  name: string;
+  phone: string;
+  account: string;
+}
+
+export interface CreateConversationRequest {
+  contact: string;
+  account: string;
+  [key: string]: unknown;
+}
+
+export interface Tag {
+  _id: string;
+  name: string;
+  color: string;
+}
+
+export interface ConversationContact {
+  _id: string;
+  name: string;
+  phone: string;
+}
+
+export interface Conversation {
+  _id: string;
+  contact: ConversationContact;
+  account: string;
+  lastMessage?: unknown;
+  unreadCount?: number;
+  status?: string;
+  tags?: Tag[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ConversationsResponse {
+  data: Conversation[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+// Interfaces pour les messages
+export interface FacebookGraphMessageResponse {
+  messaging_product: string;
+  contacts: Array<{
+    input: string;
+    wa_id: string;
+  }>;
+  messages: Array<{
+    id: string;
+  }>;
+}
+
+export interface CreateMessageRequest {
+  conversation: string;
+  messageId: string; // ID du message depuis graphResponse.messages[0].id
+  content: string;
+  type: "text" | "image" | "video" | "document" | "audio";
+  mediaId?: string; // ID du média depuis uploadMedia (seulement pour les médias)
+  mediaUrl?: string; // URL du média récupérée depuis l'API Graph
+  caption?: string;
+  user: string; // ID de l'utilisateur connecté
+  sender: "user" | "contact"; // Expéditeur du message
+  token?: string; // Token du compte WhatsApp pour accéder au média
+  mimeType?: string; // Type MIME du média
+}
+
+export interface Message {
+  _id: string;
+  conversation: string;
+  content: string;
+  type: "text" | "image" | "video" | "document" | "audio";
+  sender: "user" | "contact";
+  mediaId?: string;
+  mediaUrl?: string; // URL du média sauvegardée lors de la création
+  caption?: string;
+  fileName?: string;
+  mimeType?: string;
+  duration?: number;
+  status?: "sending" | "sent" | "delivered" | "read";
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MessagesResponse {
+  data: Message[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 /**
@@ -208,6 +321,413 @@ export const userService = {
 
     return updatedUser as User;
   },
+};
+
+/**
+ * Service pour la gestion des contacts
+ */
+export const contactService = {
+  /**
+   * Récupère la liste des contacts avec pagination
+   */
+  async getContacts(
+    accountId: string,
+    page: number = 1,
+    limit: number = 300,
+    searchQuery?: string
+  ): Promise<ContactsResponse> {
+    const params: Record<string, string | number> = {
+      account: accountId,
+      page,
+      limit,
+    };
+
+    if (searchQuery && searchQuery.trim()) {
+      params.q = searchQuery.trim();
+    }
+
+    const response = await apiClient.get<ContactsResponse>("/api/contact/", {
+      params,
+    });
+
+    return response.data;
+  },
+
+  /**
+   * Crée un nouveau contact
+   */
+  async createContact(data: CreateContactRequest): Promise<Contact> {
+    const formData = new FormData();
+    formData.append("name", data.name);
+    formData.append("phone", data.phone);
+    formData.append("account", data.account);
+
+    const response = await apiClient.post<{ data: Contact }>(
+      "/api/contact/",
+      formData
+    );
+
+    return response.data.data;
+  },
+};
+
+/**
+ * Service pour la gestion des conversations
+ */
+export const conversationService = {
+  /**
+   * Récupère la liste des conversations avec pagination
+   */
+  async getConversations(
+    accountId: string,
+    page: number = 1,
+    limit: number = 300,
+    searchQuery?: string
+  ): Promise<ConversationsResponse> {
+    const params: Record<string, string | number> = {
+      account: accountId,
+      page,
+      limit,
+    };
+
+    if (searchQuery && searchQuery.trim()) {
+      params.q = searchQuery.trim();
+    }
+
+    const response = await apiClient.get<ConversationsResponse>(
+      "/api/conversation/",
+      {
+        params,
+      }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Crée une nouvelle conversation
+   */
+  async createConversation(
+    data: CreateConversationRequest
+  ): Promise<Conversation> {
+    const formData = new FormData();
+    formData.append("contact", data.contact);
+    formData.append("account", data.account);
+    formData.append("status", "open");
+
+
+    // Ajouter les autres champs optionnels
+    Object.keys(data).forEach((key) => {
+      if (key !== "contact" && key !== "account" && data[key] !== undefined) {
+        formData.append(key, String(data[key]));
+      }
+    });
+
+    const response = await apiClient.post<{ data: Conversation }>(
+      "/api/conversation/",
+      formData
+    );
+
+    return response.data.data;
+  },
+
+  /**
+   * Met à jour une conversation
+   */
+  async updateConversation(
+    conversationId: string,
+    data: { unreadCount?: number; [key: string]: string | number | undefined }
+  ): Promise<Conversation> {
+    const formData = new FormData();
+    
+    // Ajouter tous les champs à mettre à jour
+    Object.keys(data).forEach((key) => {
+      const value = data[key];
+      if (value !== undefined) {
+        formData.append(key, String(value));
+      }
+    });
+
+    const response = await apiClient.put<{ data: Conversation }>(
+      `/api/conversation/${conversationId}/`,
+      formData
+    );
+
+    return response.data.data;
+  },
+};
+
+/**
+ * Service pour l'API Graph de Facebook
+ */
+export const facebookGraphService = {
+  /**
+   * Envoie un message texte via l'API Graph de Facebook
+   */
+  async sendTextMessage(
+    phoneId: string,
+    token: string,
+    to: string,
+    text: string
+  ): Promise<FacebookGraphMessageResponse> {
+    const response = await axios.post<FacebookGraphMessageResponse>(
+      `https://graph.facebook.com/v24.0/${phoneId}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to: to,
+        type: "text",
+        text: {
+          body: text,
+        },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Upload un média vers l'API Graph de Facebook
+   */
+  async uploadMedia(
+    phoneId: string,
+    token: string,
+    file: File
+  ): Promise<{ id: string }> {
+    const formData = new FormData();
+    formData.append("messaging_product", "whatsapp");
+    
+    // Déterminer le type de média pour l'API Graph
+    let mediaType = "document";
+    if (file.type.startsWith("image/")) {
+      mediaType = "image";
+    } else if (file.type.startsWith("video/")) {
+      mediaType = "video";
+    } else if (file.type.startsWith("audio/")) {
+      mediaType = "audio";
+    }
+    
+    // Pour l'audio, s'assurer que le type MIME est accepté par WhatsApp Business API
+    // Formats acceptés: audio/aac, audio/mp4, audio/mpeg, audio/amr, audio/ogg, audio/opus
+    // Si le fichier est en webm, on doit le convertir côté backend
+    // Pour l'instant, on envoie le fichier tel quel et le backend devra gérer la conversion
+    formData.append("file", file);
+    formData.append("type", mediaType);
+
+    const response = await axios.post<{ id: string }>(
+      `https://graph.facebook.com/v24.0/${phoneId}/media`,
+      formData,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Envoie un message avec média via l'API Graph de Facebook
+   */
+  async sendMediaMessage(
+    phoneId: string,
+    token: string,
+    to: string,
+    mediaId: string,
+    type: "image" | "video" | "document" | "audio",
+    caption?: string
+  ): Promise<FacebookGraphMessageResponse> {
+    const payload: Record<string, unknown> = {
+      messaging_product: "whatsapp",
+      to: to,
+      type: type,
+    };
+
+    if (type === "image") {
+      payload.image = { id: mediaId, caption: caption };
+    } else if (type === "video") {
+      payload.video = { id: mediaId, caption: caption };
+    } else if (type === "document") {
+      payload.document = { id: mediaId, caption: caption };
+    } else if (type === "audio") {
+      payload.audio = { id: mediaId };
+    }
+
+    const response = await axios.post<FacebookGraphMessageResponse>(
+      `https://graph.facebook.com/v24.0/${phoneId}/messages`,
+      payload,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Récupère les informations d'un média depuis son ID via l'API Graph de Facebook
+   * Retourne l'URL sécurisée, le type MIME, la taille, etc.
+   */
+  async getMediaInfo(
+    mediaId: string,
+    token: string
+  ): Promise<{ url: string; mime_type: string; file_size?: number; id: string }> {
+    const response = await axios.get<{ url: string; mime_type: string; file_size?: number; id: string }>(
+      `https://graph.facebook.com/v24.0/${mediaId}`,
+      {
+        params: {
+          access_token: token,
+        },
+      }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Télécharge un média via le backend pour éviter les erreurs CORS
+   * Le backend télécharge le média depuis l'URL sécurisée et le renvoie
+   * 
+   * Note: Le backend doit implémenter l'endpoint GET /api/message/media/:mediaId
+   * qui :
+   * 1. Récupère le token du compte WhatsApp actif de l'utilisateur
+   * 2. Appelle l'API Graph pour obtenir l'URL sécurisée
+   * 3. Télécharge le média avec le token
+   * 4. Renvoie le média au frontend
+   */
+  async downloadMediaAsBlobUrl(
+    mediaId: string,
+    token: string
+  ): Promise<string> {
+    try {
+      // Utiliser notre API backend qui télécharge le média et le renvoie
+      // Cela évite les problèmes CORS car le backend peut faire la requête
+      const response = await apiClient.get(
+        `/api/message/media/?mediaId=${mediaId}&token=${token}`);
+
+      // Le backend renvoie le buffer du fichier
+      // Convertir le buffer (ArrayBuffer) en Blob
+      const buffer = response.data?.data;
+      const blob = new Blob([buffer]);
+      
+      // Créer un blob URL pour l'affichage
+      return URL.createObjectURL(blob);
+    } catch (error) {
+      console.error("Erreur lors du téléchargement du média:", error);
+      // En cas d'erreur (endpoint non implémenté), essayer directement depuis le frontend
+      // même si cela peut échouer à cause de CORS
+      try {
+        const mediaInfo = await this.getMediaInfo(mediaId, token);
+        const fetchResponse = await fetch(mediaInfo.url, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (!fetchResponse.ok) {
+          throw new Error(`Erreur lors du téléchargement du média: ${fetchResponse.statusText}`);
+        }
+
+        const blob = await fetchResponse.blob();
+        return URL.createObjectURL(blob);
+      } catch (fallbackError) {
+        console.error("Erreur lors du téléchargement direct (fallback):", fallbackError);
+        throw error; // Relancer l'erreur originale
+      }
+    }
+  },
+};
+
+/**
+ * Service pour la gestion des messages
+ */
+export const messageService = {
+  /**
+   * Récupère la liste des messages d'une conversation avec pagination
+   */
+  async getMessages(
+    conversationId: string,
+    page: number = 1,
+    limit: number = 50
+  ): Promise<MessagesResponse> {
+    const params: Record<string, string | number> = {
+      conversation: conversationId,
+      page,
+      limit,
+    };
+
+    const response = await apiClient.get<MessagesResponse>(
+      "/api/message/",
+      {
+        params,
+      }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Sauvegarde un message dans la base de données
+   */
+  async createMessage(data: CreateMessageRequest): Promise<Message> {
+    const formData = new FormData();
+    formData.append("conversation", data.conversation);
+    formData.append("messageId", data.messageId);
+    formData.append("content", data.content);
+    formData.append("type", data.type);
+    formData.append("user", data.user);
+    formData.append("sender", data.sender);
+
+    if (data.mediaId) {
+      formData.append("mediaId", data.mediaId);
+    }
+    if (data.mediaUrl) {
+      formData.append("mediaUrl", data.mediaUrl);
+    }
+    if (data.caption) {
+      formData.append("caption", data.caption);
+    }
+    if (data.token) {
+      formData.append("token", data.token);
+    }
+    if (data.mimeType) {
+      formData.append("mimeType", data.mimeType);
+    }
+
+    const response = await apiClient.post<{ data: Message }>(
+      "/api/message/",
+      formData
+    );
+
+    return response.data.data;
+  },
+};
+
+/**
+ * Service pour la gestion des sockets
+ */
+export const socketService = {
+  /**
+   * Initialise la connexion socket
+   */
+  async initSocket(
+  ): Promise<unknown> {
+ 
+    const response = await apiClient.get<unknown>("/api/socket/");
+
+    return response.data;
+  },
+
+  
 };
 
 /**

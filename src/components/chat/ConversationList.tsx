@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Search, MoreVertical, Plus, Tag as TagIcon, ArrowLeft, Pencil, UserPlus, User, LogOut } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { Search, MoreVertical, Plus, Tag as TagIcon, ArrowLeft, Pencil, UserPlus, User, LogOut, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,12 @@ interface ConversationListProps {
   isMobile?: boolean;
   onLogout?: () => void;
   onSwitchAccount?: (accountId: string) => void;
+  searchQuery?: string;
+  onSearchChange?: (query: string) => void;
+  isLoading?: boolean;
+  isLoadingMore?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 const ConversationList = ({ 
@@ -54,12 +60,37 @@ const ConversationList = ({
   isMobile = false,
   onLogout,
   onSwitchAccount,
+  searchQuery = "",
+  onSearchChange,
+  isLoading = false,
+  isLoadingMore = false,
+  hasMore = false,
+  onLoadMore,
 }: ConversationListProps) => {
   const [newTagName, setNewTagName] = useState("");
   const [selectedColor, setSelectedColor] = useState("#4ECDC4");
   const [isAddTagDialogOpen, setIsAddTagDialogOpen] = useState(false);
   const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Gérer le scroll infini
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !onLoadMore || isLoadingMore || !hasMore) return;
+
+    const handleScroll = () => {
+      const { scrollTop, scrollHeight, clientHeight } = container;
+      const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
+
+      if (isNearBottom) {
+        onLoadMore();
+      }
+    };
+
+    container.addEventListener("scroll", handleScroll);
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, [isLoadingMore, hasMore, onLoadMore]);
 
   // Palette de couleurs WhatsApp-like
   const colorPalette = [
@@ -149,6 +180,8 @@ const ConversationList = ({
           <Input
             placeholder="Rechercher ou démarrer une discussion"
             className="pl-10 bg-background"
+            value={searchQuery}
+            onChange={(e) => onSearchChange?.(e.target.value)}
           />
         </div>
       </div>
@@ -173,7 +206,7 @@ const ConversationList = ({
       </div>
 
       {/* Content: Tags List or Conversations List */}
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         {activeFilter === "tags" && !selectedTag ? (
           // Tags List View
           <div className="p-3">
@@ -318,12 +351,17 @@ const ConversationList = ({
                 </div>
               </div>
             )}
-            {conversations.length === 0 ? (
+            {isLoading && conversations.length === 0 ? (
+              <div className="flex items-center justify-center h-full">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : conversations.length === 0 ? (
               <div className="flex items-center justify-center h-full text-muted-foreground">
                 <p>Aucune conversation</p>
               </div>
             ) : (
-              conversations.map((conversation) => (
+              <>
+                {conversations.map((conversation) => (
                 <div
                   key={conversation.id}
                   onClick={() => onSelect(conversation.id)}
@@ -333,13 +371,13 @@ const ConversationList = ({
                 >
                   <Avatar className="h-12 w-12 flex-shrink-0">
                     <AvatarFallback className="bg-primary text-primary-foreground">
-                      {conversation.name.substring(0, 2).toUpperCase()}
+                      {(conversation.name||conversation.phone).substring(0, 2).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-semibold text-foreground truncate">{conversation.name}</h3>
+                      <h3 className="font-semibold text-foreground truncate">{conversation.name||conversation.phone}</h3>
                       <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
                         {conversation.timestamp}
                       </span>
@@ -349,11 +387,18 @@ const ConversationList = ({
                       <p className="text-sm text-muted-foreground truncate">
                         {conversation.lastMessage || "Aucun message"}
                       </p>
-                      {conversation.status === "open" && (
-                        <Badge className="ml-2 bg-chat-status-badge text-white text-xs flex-shrink-0">
-                          Ouvert
-                        </Badge>
-                      )}
+                      <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+                        {conversation.unread > 0 && (
+                          <Badge className="bg-primary text-primary-foreground text-xs h-5 min-w-5 flex items-center justify-center px-1.5 rounded-full">
+                            {conversation.unread > 99 ? "99+" : conversation.unread}
+                          </Badge>
+                        )}
+                        {conversation.status === "open" && (
+                          <Badge className="bg-chat-status-badge text-white text-xs">
+                            Ouvert
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                     
                     {/* Tags display */}
@@ -378,7 +423,18 @@ const ConversationList = ({
                     )}
                   </div>
                 </div>
-              ))
+              ))}
+              {isLoadingMore && (
+                <div className="flex items-center justify-center py-4">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              )}
+              {!hasMore && conversations.length > 0 && (
+                <div className="flex items-center justify-center py-4 text-muted-foreground text-sm">
+                  <p></p>
+                </div>
+              )}
+              </>
             )}
           </>
         )}
