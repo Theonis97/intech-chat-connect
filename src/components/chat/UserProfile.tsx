@@ -49,12 +49,12 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
   const transformAccounts = (accounts: WhatsAppAccount[]): WhatsAppAccountDisplay[] => {
     const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
     
-    return accounts.map((account) => ({
+    return accounts.map((account, index) => ({
       id: account._id,
       name: account.name,
       phone: account.phone,
       unreadCount: 0, // TODO: Récupérer depuis l'API si disponible
-      isActive: activeAccountId === account._id || (account.active && !activeAccountId),
+      isActive: activeAccountId === account._id || (index === 0 && !activeAccountId),
     }));
   };
 
@@ -352,7 +352,7 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
                         ? "bg-primary/10 border-primary"
                         : "hover:bg-accent border-border"
                     }`}
-                    onClick={() => !account.isActive && handleSwitchAccount(account.id)}
+                    onClick={() => !account.isActive && account.phone !== activeAccount?.phone && handleSwitchAccount(account.id)}
                   >
                     <Avatar className="h-12 w-12">
                       <AvatarFallback className="bg-primary text-primary-foreground">
