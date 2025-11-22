@@ -14,6 +14,75 @@ export interface WhatsAppAccount {
   updatedAt?: string;
 }
 
+export interface Product {
+  min_price: string;
+  _id: string;
+  name: string;
+  price: number;
+  description?: string;
+  image?: string;
+  shop: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface OrderItem {
+  product: string | Product;
+  quantity: number;
+  price: number;
+}
+
+export interface Order {
+  productsInfo: string;
+  _id: string;
+  conversation: string;
+  message: string;
+  items: OrderItem[];
+  total: number;
+  deliveryAddress?: string;
+  deliveryFee?: number;
+  deliveryDate?: string;
+  clientPhone?: string;
+  clientName?: string;
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateOrderRequest {
+  conversation: string;
+  message: string;
+  account: string;
+  items: Array<{
+    product: string;
+    quantity: number;
+    price: number;
+  }>;
+  productsInfo?: string; // Tableau stringifié des informations des produits
+  total: number;
+  deliveryAddress?: string;
+  deliveryFee?: number;
+  deliveryDate?: string;
+  clientPhone?: string;
+  clientName?: string;
+}
+
+export interface UpdateOrderRequest {
+  items?: Array<{
+    product: string;
+    quantity: number;
+    price: number;
+  }>;
+  productsInfo?: string; // Tableau stringifié des informations des produits
+  total?: number;
+  deliveryAddress?: string;
+  deliveryFee?: number;
+  deliveryDate?: string;
+  clientPhone?: string;
+  clientName?: string;
+  status?: string;
+}
+
 export interface User {
   _id: string;
   name: string;
@@ -140,6 +209,8 @@ export interface Message {
   content: string;
   type: "text" | "image" | "video" | "document" | "audio";
   sender: "user" | "contact";
+  user?: User | string; // Peut être un objet User (avec _id, name, phone, email) ou juste l'ID
+  isAssistant?: boolean;
   mediaId?: string;
   mediaUrl?: string; // URL du média sauvegardée lors de la création
   caption?: string;
@@ -436,7 +507,7 @@ export const conversationService = {
    */
   async updateConversation(
     conversationId: string,
-    data: { unreadCount?: number; [key: string]: string | number | undefined }
+    data: { unreadCount?: number; status?: string; tags?: string; [key: string]: string | number | undefined }
   ): Promise<Conversation> {
     const formData = new FormData();
     
@@ -709,6 +780,193 @@ export const messageService = {
     );
 
     return response.data.data;
+  },
+};
+
+/**
+ * Service pour la gestion des produits
+ */
+export const productService = {
+  /**
+   * Récupère la liste des produits par IDs de boutiques
+   */
+  async getProducts(shopIds: string[]): Promise<{ data: Product[] }> {
+    const shopIdsParam = shopIds.join(",");
+    const response = await apiClient.get<{ data: Product[] }>(
+      "/api/product/",
+      {
+        params: {
+          shops: shopIdsParam,
+        },
+      }
+    );
+    return response.data;
+  },
+};
+
+/**
+ * Service pour la gestion des commandes
+ */
+export const orderService = {
+  /**
+   * Crée une nouvelle commande
+   */
+  async createOrder(data: CreateOrderRequest): Promise<{ data: Order }> {
+    const formData = new FormData();
+    formData.append("conversation", data.conversation);
+    formData.append("message", data.message);
+    formData.append("account", data.account);
+    formData.append("total", String(data.total));
+    
+    if (data.deliveryAddress) {
+      formData.append("deliveryAddress", data.deliveryAddress);
+    }
+    if (data.deliveryFee !== undefined) {
+      formData.append("deliveryFee", String(data.deliveryFee));
+    }
+    if (data.deliveryDate) {
+      formData.append("deliveryDate", data.deliveryDate);
+    }
+    if (data.clientPhone) {
+      formData.append("clientPhone", data.clientPhone);
+    }
+    if (data.clientName) {
+      formData.append("clientName", data.clientName);
+    }
+    
+    // Ajouter les items
+    data.items.forEach((item, index) => {
+      formData.append(`items[${index}][product]`, item.product);
+      formData.append(`items[${index}][quantity]`, String(item.quantity));
+      formData.append(`items[${index}][price]`, String(item.price));
+    });
+    
+    // Ajouter les informations des produits formatées en tableau stringifié
+    if (data.productsInfo) {
+      formData.append("productsInfo", data.productsInfo);
+    }
+
+    const response = await apiClient.post<{ data: Order }>(
+      "/api/order/",
+      formData
+    );
+    return response.data;
+  },
+
+  /**
+   * Met à jour une commande
+   */
+  async updateOrder(
+    orderId: string,
+    data: UpdateOrderRequest
+  ): Promise<{ data: Order }> {
+    const formData = new FormData();
+    
+    if (data.items) {
+      data.items.forEach((item, index) => {
+        formData.append(`items[${index}][product]`, item.product);
+        formData.append(`items[${index}][quantity]`, String(item.quantity));
+        formData.append(`items[${index}][price]`, String(item.price));
+      });
+    }
+    if (data.productsInfo) {
+      formData.append("productsInfo", data.productsInfo);
+    }
+    if (data.total !== undefined) {
+      formData.append("total", String(data.total));
+    }
+    if (data.deliveryAddress !== undefined) {
+      formData.append("deliveryAddress", data.deliveryAddress);
+    }
+    if (data.deliveryFee !== undefined) {
+      formData.append("deliveryFee", String(data.deliveryFee));
+    }
+    if (data.deliveryDate !== undefined) {
+      formData.append("deliveryDate", data.deliveryDate);
+    }
+    if (data.clientPhone !== undefined) {
+      formData.append("clientPhone", data.clientPhone);
+    }
+    if (data.clientName !== undefined) {
+      formData.append("clientName", data.clientName);
+    }
+    if (data.status !== undefined) {
+      formData.append("status", data.status);
+    }
+
+    const response = await apiClient.put<{ data: Order }>(
+      `/api/order/${orderId}/`,
+      formData
+    );
+    return response.data;
+  },
+
+  /**
+   * Récupère une commande par ID
+   */
+  async getOrder(orderId: string): Promise<{ data: Order }> {
+    const response = await apiClient.get<{ data: Order }>(
+      `/api/order/${orderId}/`
+    );
+    return response.data;
+  },
+
+  /**
+   * Récupère la liste des commandes avec pagination et filtres
+   */
+  async getOrders(params: {
+    account: string;
+    deliveryDate?: string;
+    q?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{ data: Order[]; total: number; page: number; totalPages: number }> {
+    const queryParams = new URLSearchParams();
+    queryParams.append("account", params.account);
+    if (params.deliveryDate) {
+      queryParams.append("deliveryDate", params.deliveryDate);
+    }
+    if (params.q) {
+      queryParams.append("q", params.q);
+    }
+    if (params.page !== undefined) {
+      queryParams.append("page", String(params.page));
+    }
+    if (params.limit !== undefined) {
+      queryParams.append("limit", String(params.limit));
+    }
+    
+    const response = await apiClient.get<{ 
+      data: Order[]; 
+      total: number; 
+      page: number; 
+      totalPages: number 
+    }>(`/api/order/?${queryParams.toString()}`);
+    return response.data;
+  },
+};
+
+/**
+ * Service pour la gestion des étiquettes
+ */
+export const tagService = {
+  /**
+   * Récupère la liste des étiquettes pour un compte
+   */
+  async getTags(accountId: string): Promise<{ data: Tag[] }> {
+    const response = await apiClient.get<{ data: Tag[] }>(`/api/etiquette/`, {
+      params: { account: accountId },
+    });
+    return response.data;
+  },
+
+  /**
+   * Crée une nouvelle étiquette
+   */
+  async createTag(data: { account: string; name: string; color: string }): Promise<{ data: Tag }> {
+  
+    const response = await apiClient.post<{ data: Tag }>(`/api/etiquette/`, data);
+    return response.data;
   },
 };
 

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Search, MoreVertical, Plus, Tag as TagIcon, ArrowLeft, Pencil, UserPlus, User, LogOut, Loader2 } from "lucide-react";
+import { Search, MoreVertical, Plus, Tag as TagIcon, ArrowLeft, Pencil, UserPlus, User, LogOut, Loader2, ShoppingBag } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,8 +19,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import NewConversationSheet from "@/components/chat/NewConversationSheet";
+import OrderListSheet from "@/components/chat/OrderListSheet";
 import UserProfile from "@/components/chat/UserProfile";
 import type { Conversation, Tag } from "@/pages/Chat";
+import { orderService } from "@/services/api";
+import { authService } from "@/services/api";
 
 interface ConversationListProps {
   conversations: Conversation[];
@@ -43,6 +46,7 @@ interface ConversationListProps {
   isLoadingMore?: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
+  orderCreatedTrigger?: number;
 }
 
 const ConversationList = ({ 
@@ -66,11 +70,14 @@ const ConversationList = ({
   isLoadingMore = false,
   hasMore = false,
   onLoadMore,
+  orderCreatedTrigger,
 }: ConversationListProps) => {
   const [newTagName, setNewTagName] = useState("");
   const [selectedColor, setSelectedColor] = useState("#4ECDC4");
   const [isAddTagDialogOpen, setIsAddTagDialogOpen] = useState(false);
   const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
+  const [isOrderListOpen, setIsOrderListOpen] = useState(false);
+  const [ordersCount, setOrdersCount] = useState(0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -91,6 +98,54 @@ const ConversationList = ({
     container.addEventListener("scroll", handleScroll);
     return () => container.removeEventListener("scroll", handleScroll);
   }, [isLoadingMore, hasMore, onLoadMore]);
+
+  // Récupérer le compte actif
+  const getActiveAccount = () => {
+    const user = authService.getUser();
+    if (!user || !user.accounts || user.accounts.length === 0) return null;
+    
+    const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
+    if (activeAccountId) {
+      const account = user.accounts.find((acc) => acc._id === activeAccountId);
+      if (account) return account;
+    }
+    
+    return user.accounts[0];
+  };
+
+  // Charger le nombre de commandes pour la date du jour
+  useEffect(() => {
+    const loadOrdersCount = async () => {
+      const account = getActiveAccount();
+      if (!account || !account._id) return;
+
+      try {
+        const today = new Date().toISOString().split('T')[0];
+        const response = await orderService.getOrders({
+          account: account._id,
+          deliveryDate: today,
+          page: 1,
+          limit: 1,
+        });
+        setOrdersCount(response.total);
+      } catch (error) {
+        console.error("Erreur lors du chargement du nombre de commandes:", error);
+      }
+    };
+
+    loadOrdersCount();
+  }, []);
+
+  // Écouter les changements du trigger pour incrémenter le compteur
+  const prevTriggerRef = useRef<number>(0);
+  
+  useEffect(() => {
+    if (orderCreatedTrigger !== undefined && orderCreatedTrigger !== prevTriggerRef.current) {
+      prevTriggerRef.current = orderCreatedTrigger;
+      // Incrémenter le compteur quand le trigger change
+      setOrdersCount((prev) => prev + 1);
+    }
+  }, [orderCreatedTrigger]);
 
   // Palette de couleurs WhatsApp-like
   const colorPalette = [
@@ -144,6 +199,19 @@ const ConversationList = ({
             onClick={() => setIsNewConversationOpen(true)}
           >
             <UserPlus className="h-5 w-5" />
+          </Button>
+          <Button 
+            variant="ghost" 
+            size="icon" 
+            className="text-white hover:bg-white/10 relative"
+            onClick={() => setIsOrderListOpen(true)}
+          >
+            <ShoppingBag className="h-5 w-5" />
+            {ordersCount > 0 && (
+              <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-red-500 text-white text-xs">
+                {ordersCount > 99 ? "99+" : ordersCount}
+              </Badge>
+            )}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -450,6 +518,16 @@ const ConversationList = ({
           }
         }}
         existingConversations={allConversations}
+      />
+
+      {/* Sheet pour la liste des commandes */}
+      <OrderListSheet
+        open={isOrderListOpen}
+        onOpenChange={setIsOrderListOpen}
+        onSelectOrder={(order) => {
+          // Optionnel : gérer la sélection d'une commande
+          console.log("Commande sélectionnée:", order);
+        }}
       />
 
       {/* Dialog Profil Utilisateur */}

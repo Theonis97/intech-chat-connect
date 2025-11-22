@@ -20,6 +20,9 @@ import {
   Pause,
   Play,
   ArrowLeft,
+  ShoppingCart,
+  Eye,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,6 +32,12 @@ import {
   facebookGraphService,
   messageService,
   Message as APIMessage,
+  productService,
+  orderService,
+  Product,
+  Order,
+  CreateOrderRequest,
+  UpdateOrderRequest,
 } from "@/services/api";
 import {
   socketService,
@@ -65,7 +74,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
 
@@ -76,6 +93,8 @@ interface ChatWindowProps {
   onDeleteConversation: (conversationId: string) => void;
   onBack?: () => void;
   isMobile?: boolean;
+  onOrderCreated?: () => void;
+  onNewConversationFromSocket?: (socketMessage: SocketMessage) => void;
 }
 
 interface Message {
@@ -85,6 +104,9 @@ interface Message {
   timestamp: string;
   status?: "sending" | "sent" | "delivered" | "read" | "failed";
   attachments?: Attachment[];
+  userName?: string;
+  isAssistant?: boolean;
+  orderId?: string; // ID de la commande associée si elle existe
 }
 
 interface Attachment {
@@ -195,6 +217,8 @@ const ChatWindow = ({
   onDeleteConversation,
   onBack,
   isMobile,
+  onOrderCreated,
+  onNewConversationFromSocket,
 }: ChatWindowProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState("");
@@ -234,16 +258,142 @@ const ChatWindow = ({
   const [isLoadingInitial, setIsLoadingInitial] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [messagePage, setMessagePage] = useState(1);
+  
+  // États pour la gestion des commandes
+  const [orderDialogOpen, setOrderDialogOpen] = useState(false);
+  const [selectedMessageForOrder, setSelectedMessageForOrder] = useState<Message | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+  const [orderItems, setOrderItems] = useState<Array<{ product: string; quantity: number; price: number }>>([]);
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryFee, setDeliveryFee] = useState(0);
+  const [deliveryDate, setDeliveryDate] = useState<string>(() => {
+    // Date du jour par défaut au format YYYY-MM-DD
+    const today = new Date();
+    return today.toISOString().split('T')[0];
+  });
+  const [orderTotal, setOrderTotal] = useState(0); // Total éditable (hors frais de livraison)
+  const [productSearchQuery, setProductSearchQuery] = useState(""); // Recherche de produits
+  const [clientPhone, setClientPhone] = useState("");
+  const [clientName, setClientName] = useState("");
+  const [isCreatingOrder, setIsCreatingOrder] = useState(false);
+  const [isUpdatingOrder, setIsUpdatingOrder] = useState(false);
+  const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
+  const [messageOrders, setMessageOrders] = useState<Map<string, string>>(new Map()); // Map messageId -> orderId
 
   // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
   const scrollToBottom = useCallback(
     (force: boolean = false) => {
       if (force || !isLoadingMore) {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+        messagesEndRef.current?.scrollIntoView({ });
       }
     },
     [isLoadingMore]
   );
+
+  // Fonction pour détecter si un message est un récapitulatif de commande
+  const isOrderSummary = (messageText: string): boolean => {
+    if (!messageText || messageText.trim().length === 0) return false;
+  
+    const lines = messageText
+      .split("\n")
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
+  
+    // Besoin d'un minimum de structure
+    if (lines.length < 4) return false;
+  
+    // -----------------------------
+    // 1. Téléphone
+    // -----------------------------
+    const phonePattern = /(\+241|\+?\d{1,3})?[\s.-]?\d{2}[\s.-]?\d{2}[\s.-]?\d{2}[\s.-]?\d{2}/;
+    const hasPhone = lines.some(line => phonePattern.test(line));
+  
+    // -----------------------------
+    // 2. Prix (nombre seul ou avec F/FCFA)
+    // -----------------------------
+    const pricePattern = /\b\d{3,}(\s*(f|fcfa))?\b/i;
+    const hasPrice = lines.some(line => pricePattern.test(line));
+  
+    // -----------------------------
+    // 4. Ligne produit (ni prix, ni téléphone)
+    // Exemple: "Tazer 801", "Duo Totebag"
+    // -----------------------------
+    const productCandidates = lines.filter(line => {
+      const lower = line.toLowerCase();
+      return (
+        !phonePattern.test(lower) &&
+        !pricePattern.test(lower)
+      );
+    });
+  
+    const hasProduct = productCandidates.length >= 2;  
+    // Pourquoi >= 2 ?  
+    // Ligne 1 = adresse / lieu  
+    // Ligne 2 = produit  
+  
+    // -----------------------------
+    // 5. Structure globale validée ?
+    // -----------------------------
+    return (hasPhone && hasPrice) || (hasPhone && hasProduct) || (hasPhone && hasPrice && hasProduct);
+  };
+  
+
+  // Fonction pour extraire les informations de commande depuis le message
+  const extractOrderInfo = useCallback((messageText: string) => {
+    // Diviser le message en lignes non vides
+    const lines = messageText
+      .split("\n")
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
+    
+    // Extraire le numéro de téléphone
+    const phonePattern = /(\+241|0[0-9])[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}/;
+    let phone = "";
+    for (const line of lines) {
+      const phoneMatch = line.match(phonePattern);
+      if (phoneMatch) {
+        phone = phoneMatch[0].replace(/\s/g, "");
+        break;
+      }
+    }
+    
+    // Extraire les prix
+    const priceMatches = messageText.match(/([0-9]+)[\s]*(F|f|franc|fcfa)?/g);
+    const prices = priceMatches ? priceMatches.map(m => parseInt(m.replace(/[^0-9]/g, ""))) : [];
+    
+    // L'adresse est généralement à la première ligne (si elle ne contient pas de prix ni de téléphone)
+    let address = "";
+    if (lines.length > 0) {
+      const firstLine = lines[0];
+      // Si la première ligne ne contient pas de prix ni de téléphone, c'est probablement l'adresse
+      if (!phonePattern.test(firstLine) && !/([0-9]+)[\s]*(F|f|franc|fcfa)/i.test(firstLine)) {
+        address = firstLine;
+      } else {
+        // Sinon, chercher une ligne avec des mots-clés de localisation
+        const locationLines = lines.filter(line => 
+          /(après|derrière|au|à|cité|étage|hôpital|église|station|cinéma|campement|quartier|avenue|rue|boulevard)/i.test(line)
+        );
+        address = locationLines.join(", ").trim();
+      }
+    }
+    
+    // Extraire le nom du client (ligne contenant "Client" ou après "Client")
+    const clientMatch = messageText.match(/client[:\s]+([^\n]+)/i);
+    const client = clientMatch ? clientMatch[1].trim() : "";
+    
+    // Extraire les frais de livraison
+    const deliveryMatch = messageText.match(/([0-9]+)[\s]*(F|f|franc|fcfa)?[\s]*de[\s]*livraison/i);
+    const deliveryFee = deliveryMatch ? parseInt(deliveryMatch[1].replace(/[^0-9]/g, "")) : 0;
+    
+    return {
+      phone,
+      prices,
+      address,
+      client,
+      deliveryFee,
+    };
+  }, []);
 
   // Fonction pour formater la date relative
   const formatMessageTime = (dateString?: string): string => {
@@ -280,9 +430,9 @@ const ChatWindow = ({
 
     // Si c'est un média, créer un attachment
     // L'URL du média est déjà gérée par le backend et disponible dans mediaUrl
-    if (apiMsg.type !== "text" && apiMsg.mediaId) {
+    if (apiMsg.type !== "text" && apiMsg.mediaUrl) {
       attachments.push({
-        id: apiMsg.mediaId,
+        id: apiMsg.mediaId||apiMsg.mediaUrl,
         type:
           apiMsg.type === "image"
             ? "image"
@@ -296,6 +446,14 @@ const ChatWindow = ({
       });
     }
 
+    // Extraire le nom de l'utilisateur
+    let userName: string | undefined;
+    if (apiMsg.user) {
+      if (typeof apiMsg.user === "object" && apiMsg.user.name) {
+        userName = apiMsg.user.name;
+      }
+    }
+
     return {
       id: apiMsg._id,
       text: apiMsg.content || apiMsg.caption || "",
@@ -303,6 +461,8 @@ const ChatWindow = ({
       timestamp: formatMessageTime(apiMsg.createdAt || apiMsg.updatedAt),
       status: apiMsg.status,
       attachments: attachments.length > 0 ? attachments : undefined,
+      userName: userName,
+      isAssistant: apiMsg.isAssistant || false,
     };
   }, []);
 
@@ -424,9 +584,9 @@ const ChatWindow = ({
 
   // Intégration Socket.io pour les nouveaux messages et mises à jour de statut
   useEffect(() => {
-    if (!conversation?.id) {
-      return;
-    }
+    // if (!conversation?.id) {
+    //   return;
+    // }
 
     // Écouter les nouveaux messages
     const handleNewMessage = (socketMessage: unknown) => {
@@ -443,8 +603,21 @@ const ChatWindow = ({
         "sender:",
         msg.sender,
         "content:",
-        msg.content
+        msg.content,
+        "conversationData:",
+        msg.conversationData ? "présent" : "absent"
       );
+      
+      // Si le message contient conversationData et que la conversation actuelle n'existe pas,
+      // cela signifie qu'une nouvelle conversation doit être créée
+      if (msg.conversationData && (!conversation || conversation?.id !== msg.conversation)) {
+        console.log("🆕 Nouvelle conversation détectée via socket, notification à Chat.tsx");
+        // Notifier Chat.tsx pour créer la nouvelle conversation
+        if (onNewConversationFromSocket) {
+          onNewConversationFromSocket(msg);
+        }
+      }
+      
       // Mapper le message socket vers le format UI
       const uiMessage = mapAPIMessageToUI(msg as APIMessage);
       console.log("✅ Message mappé vers UI:", uiMessage);
@@ -475,7 +648,7 @@ const ChatWindow = ({
         });
 
         // Si le message vient du contact, jouer le son de notification
-        if (msg.sender === "contact") {
+        if (msg.conversation) {
           notificationService.playNotificationSound();
 
           // Afficher une notification push seulement si la fenêtre n'est pas au premier plan
@@ -560,7 +733,7 @@ const ChatWindow = ({
         return;
       }
 
-      console.log("✅ Socket connecté pour la conversation:", conversation.id);
+      console.log("✅ Socket connecté pour la conversation:", conversation?.id);
 
       // S'abonner aux événements en utilisant les méthodes du service
       socketService.on("new_message", handleNewMessage);
@@ -576,7 +749,7 @@ const ChatWindow = ({
       socketService.off("new_message", handleNewMessage);
       socketService.off("message_status_update", handleMessageStatusUpdate);
     };
-  }, [conversation?.id, conversation?.name, mapAPIMessageToUI, scrollToBottom]);
+  }, [conversation?.id, conversation?.name, conversation, mapAPIMessageToUI, scrollToBottom, onNewConversationFromSocket]);
 
   // Détecter le scroll vers le haut
   const handleScroll = () => {
@@ -778,6 +951,11 @@ const ChatWindow = ({
     return activeAccount;
   };
 
+  // Récupérer l'utilisateur connecté
+  const getCurrentUser = () => {
+    return authService.getUser();
+  };
+
   const handleSend = async () => {
     if (!conversation || (!message.trim() && attachments.length === 0)) {
       return;
@@ -801,6 +979,9 @@ const ChatWindow = ({
       minute: "2-digit",
     });
 
+    // Récupérer l'utilisateur connecté pour afficher son nom
+    const currentUser = getCurrentUser();
+    
     // Créer le message localement avec statut "sending"
     const newMessage: Message = {
       id: messageId,
@@ -809,6 +990,8 @@ const ChatWindow = ({
       timestamp,
       status: "sending",
       attachments: attachments.length > 0 ? [...attachments] : undefined,
+      userName: currentUser?.name,
+      isAssistant: false,
     };
 
     setMessages([...messages, newMessage]);
@@ -1227,6 +1410,9 @@ const ChatWindow = ({
       minute: "2-digit",
     });
 
+    // Récupérer l'utilisateur connecté pour afficher son nom
+    const currentUser = getCurrentUser();
+
     const newMessage: Message = {
       id: messageId,
       text: "",
@@ -1234,6 +1420,8 @@ const ChatWindow = ({
       timestamp,
       status: "sending",
       attachments: [audioAttachment],
+      userName: currentUser?.name,
+      isAssistant: false,
     };
 
     setMessages([...messages, newMessage]);
@@ -1366,6 +1554,300 @@ const ChatWindow = ({
     if (!isRecording) {
       startRecording();
     }
+  };
+
+  // Fonction pour gérer le clic sur "Créer une commande"
+  const handleCreateOrderClick = async (msg: Message) => {
+    if (!conversation) return;
+    
+    setSelectedMessageForOrder(msg);
+    
+    // Extraire les informations de commande depuis le message
+    const orderInfo = extractOrderInfo(msg.text);
+    
+    // Utiliser les informations du contact comme valeurs par défaut
+    // Nom du client : utiliser celui détecté, sinon le nom du contact
+    setClientName(orderInfo.client || conversation.name || "");
+    
+    // Téléphone : utiliser celui détecté, sinon le téléphone du contact
+    setClientPhone(orderInfo.phone || conversation.phone || "");
+    
+    // Adresse : utiliser celle détectée
+    setDeliveryAddress(orderInfo.address);
+    
+    // Frais de livraison
+    setDeliveryFee(orderInfo.deliveryFee);
+    
+    // Calculer le total initial depuis les prix extraits
+    // Si aucun prix n'est détecté, le total est 0 par défaut
+    const initialTotal = orderInfo.prices.length > 0 
+      ? orderInfo.prices.reduce((sum, price) => sum + price, 0)
+      : 0;
+    setOrderTotal(initialTotal);
+    
+    // Charger les produits depuis les boutiques du compte actif
+    const account = getActiveAccount();
+    if (account && account.shops && account.shops.length > 0) {
+      setIsLoadingProducts(true);
+      try {
+        const response = await productService.getProducts(account.shops);
+        setProducts(response.data?.map((p)=>({...p, price: parseInt(p.min_price||"0")})));
+      } catch (error) {
+        toast({
+          title: "Erreur",
+          description: "Impossible de charger les produits",
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoadingProducts(false);
+      }
+    }
+    
+    setOrderDialogOpen(true);
+  };
+
+  // Fonction pour voir une commande existante
+  const handleViewOrder = async (orderId: string) => {
+    try {
+      const response = await orderService.getOrder(orderId);
+      setCurrentOrder(response.data);
+      setSelectedMessageForOrder(null);
+      
+      // Pré-remplir les champs avec les données de la commande
+      setClientPhone(response.data.clientPhone || "");
+      setClientName(response.data.clientName || "");
+      setDeliveryAddress(response.data.deliveryAddress || "");
+      setDeliveryFee(response.data.deliveryFee || 0);
+      // Date de livraison : utiliser celle de la commande ou la date du jour par défaut
+      if (response.data.deliveryDate) {
+        setDeliveryDate(response.data.deliveryDate.split('T')[0]); // Extraire seulement la date (YYYY-MM-DD)
+      } else {
+        const today = new Date();
+        setDeliveryDate(today.toISOString().split('T')[0]);
+      }
+      // Calculer le sous-total (total - frais de livraison)
+      const subtotal = response.data.total - (response.data.deliveryFee || 0);
+      setOrderTotal(subtotal);
+      
+      // Charger les produits
+      const account = getActiveAccount();
+      if (account && account.shops && account.shops.length > 0) {
+        setIsLoadingProducts(true);
+        try {
+          const productResponse = await productService.getProducts(account.shops);
+          setProducts(productResponse.data || []);
+        } catch (error) {
+          console.error("Erreur lors du chargement des produits:", error);
+        } finally {
+          setIsLoadingProducts(false);
+        }
+      }
+      
+      // Convertir les items de la commande
+      const productsInfo = JSON.parse(response.data?.productsInfo || "[]") as Array<{ productId: string; productName: string; quantity: number; price: number; total: number }>;
+      const items = productsInfo.map((item) => ({
+        product: item.productId,
+        quantity: item.quantity,
+        price: item.price,
+      }));
+      setOrderItems(items);
+      
+      setOrderDialogOpen(true);
+    } catch (error) {
+      toast({
+        title: "Erreur",
+        description: "Impossible de charger la commande",
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Fonction pour créer une commande
+  const handleCreateOrder = async () => {
+    if (!conversation || !selectedMessageForOrder) {
+      toast({
+        title: "Erreur",
+        description: "Informations manquantes",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (orderTotal <= 0) {
+      toast({
+        title: "Erreur",
+        description: "Le montant total doit être supérieur à 0",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsCreatingOrder(true);
+    try {
+      const total = orderTotal + deliveryFee;
+      
+      // Récupérer le compte actif
+      const account = getActiveAccount();
+      if (!account || !account._id) {
+        toast({
+          title: "Erreur",
+          description: "Aucun compte WhatsApp actif trouvé",
+          variant: "destructive",
+        });
+        setIsCreatingOrder(false);
+        return;
+      }
+      
+      // Formater les informations des produits en tableau stringifié
+      const productsInfo = orderItems.map((item) => {
+        const product = products.find((p) => p._id === item.product);
+        return {
+          productId: item.product,
+          productName: product?.name || "Produit inconnu",
+          quantity: item.quantity,
+          price: item.price,
+          total: item.price * item.quantity,
+        };
+      });
+      const productsInfoString = JSON.stringify(productsInfo);
+      
+      const orderData: CreateOrderRequest = {
+        conversation: conversation.id,
+        message: selectedMessageForOrder.id,
+        account: account._id,
+        items: orderItems,
+        productsInfo: productsInfoString,
+        total,
+        deliveryAddress: deliveryAddress || undefined,
+        deliveryFee: deliveryFee || undefined,
+        clientPhone: clientPhone || undefined,
+        clientName: clientName || undefined,
+        deliveryDate: deliveryDate || undefined,
+      };
+
+      const response = await orderService.createOrder(orderData);
+      
+      // Mettre à jour le message avec l'ID de la commande
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === selectedMessageForOrder.id
+            ? { ...msg, orderId: response.data._id }
+            : msg
+        )
+      );
+      
+      // Mettre à jour la map des commandes
+      setMessageOrders((prev) => {
+        const newMap = new Map(prev);
+        newMap.set(selectedMessageForOrder.id, response.data._id);
+        return newMap;
+      });
+
+      toast({
+        title: "Succès",
+        description: "Commande créée avec succès",
+      });
+
+      // Notifier la création de la commande pour incrémenter le compteur
+      if (onOrderCreated) {
+        onOrderCreated();
+      }
+
+      setOrderDialogOpen(false);
+      resetOrderForm();
+    } catch (error) {
+      toast({
+        title: "Erreur",
+        description: error instanceof Error ? error.message : "Impossible de créer la commande",
+        variant: "destructive",
+      });
+    } finally {
+      setIsCreatingOrder(false);
+    }
+  };
+
+  // Fonction pour mettre à jour une commande
+  const handleUpdateOrder = async () => {
+    if (!currentOrder) {
+      toast({
+        title: "Erreur",
+        description: "Commande introuvable",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (orderTotal <= 0) {
+      toast({
+        title: "Erreur",
+        description: "Le montant total doit être supérieur à 0",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsUpdatingOrder(true);
+    try {
+      const total = orderTotal + deliveryFee;
+      
+      // Formater les informations des produits en tableau stringifié
+      const productsInfo = orderItems.map((item) => {
+        const product = products.find((p) => p._id === item.product);
+        return {
+          productId: item.product,
+          productName: product?.name || "Produit inconnu",
+          quantity: item.quantity,
+          price: item.price,
+          total: item.price * item.quantity,
+        };
+      });
+      const productsInfoString = JSON.stringify(productsInfo);
+      
+      const updateData: UpdateOrderRequest = {
+        items: orderItems,
+        productsInfo: productsInfoString,
+        total,
+        deliveryAddress: deliveryAddress || undefined,
+        deliveryFee: deliveryFee || undefined,
+        deliveryDate: deliveryDate || undefined,
+        clientPhone: clientPhone || undefined,
+        clientName: clientName || undefined,
+      };
+
+      await orderService.updateOrder(currentOrder._id, updateData);
+      
+      toast({
+        title: "Succès",
+        description: "Commande mise à jour avec succès",
+      });
+
+      setOrderDialogOpen(false);
+      resetOrderForm();
+    } catch (error) {
+      toast({
+        title: "Erreur",
+        description: error instanceof Error ? error.message : "Impossible de mettre à jour la commande",
+        variant: "destructive",
+      });
+    } finally {
+      setIsUpdatingOrder(false);
+    }
+  };
+
+  // Fonction pour réinitialiser le formulaire de commande
+  const resetOrderForm = () => {
+    setOrderItems([]);
+    setDeliveryAddress("");
+    setDeliveryFee(0);
+    // Réinitialiser à la date du jour
+    const today = new Date();
+    setDeliveryDate(today.toISOString().split('T')[0]);
+    setOrderTotal(0);
+    setProductSearchQuery("");
+    setClientPhone("");
+    setClientName("");
+    setCurrentOrder(null);
+    setSelectedMessageForOrder(null);
   };
 
   if (!conversation) {
@@ -1748,7 +2230,7 @@ const ChatWindow = ({
                     {/* Texte du message avec formatage markdown */}
                     {msg.text && (
                       <p
-                        className={`text-sm whitespace-pre-wrap break-words ${
+                        className={`text-sm break-words ${
                           msg.sender === "user"
                             ? "text-white"
                             : "text-foreground"
@@ -1759,35 +2241,77 @@ const ChatWindow = ({
                       />
                     )}
 
-                    <div className="flex items-center justify-end gap-1 mt-1">
-                      <span
-                        className={`text-xs ${
-                          msg.sender === "user"
-                            ? "text-white/70"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        {msg.timestamp}
-                      </span>
+                    <div className={`flex items-center ${msg.sender === "user" ? "justify-between" : "justify-end"} gap-2 mt-1`}>
                       {msg.sender === "user" && (
-                        <span className="text-xs ml-1">
-                          {msg.status === "sending" && (
-                            <span className="text-white/70 animate-pulse">
-                              ⏱
-                            </span>
-                          )}
-                          {msg.status === "sent" && (
-                            <Check className="h-3 w-3 text-white/70" />
-                          )}
-                          {msg.status === "delivered" && (
-                            <CheckCheck className="h-3 w-3 text-white/70" />
-                          )}
-                          {msg.status === "read" && (
-                            <CheckCheck className="h-3 w-3 text-blue-300" />
-                          )}
+                        <span
+                          className={`text-xs font-medium text-white/80
+                          }`}
+                        >
+                          {msg.userName? "👤 "+msg.userName : "🤖 Assistant"}
                         </span>
                       )}
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`text-xs ${
+                            msg.sender === "user"
+                              ? "text-white/70"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {msg.timestamp}
+                        </span>
+                        {msg.sender === "user" && (
+                          <span className="text-xs ml-1">
+                            {msg.status === "sending" && (
+                              <span className="text-white/70 animate-pulse">
+                                ⏱
+                              </span>
+                            )}
+                            {msg.status === "sent" && (
+                              <Check className="h-3 w-3 text-white/70" />
+                            )}
+                            {msg.status === "delivered" && (
+                              <CheckCheck className="h-3 w-3 text-white/70" />
+                            )}
+                            {msg.status === "read" && (
+                              <CheckCheck className="h-3 w-3 text-blue-300" />
+                            )}
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    
+                    {/* Bouton pour créer/voir la commande si le message est un récapitulatif */}
+                    {msg.sender === "user" && isOrderSummary(msg.text) && (
+                      <div className="mt-2">
+                        {msg.orderId || messageOrders.get(msg.id) ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full bg-primary "
+                            onClick={() => {
+                              const orderId = msg.orderId || messageOrders.get(msg.id);
+                              if (orderId) {
+                                handleViewOrder(orderId);
+                              }
+                            }}
+                          >
+                            <Eye className="h-4 w-4 mr-2" />
+                            Voir la commande
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full bg-primary "
+                            onClick={() => handleCreateOrderClick(msg)}
+                          >
+                            <ShoppingCart className="h-4 w-4 mr-2" />
+                            Créer une commande
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2168,6 +2692,222 @@ const ChatWindow = ({
               )}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog pour créer/modifier une commande */}
+      <Dialog open={orderDialogOpen} onOpenChange={setOrderDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {currentOrder ? "Modifier la commande" : "Créer une commande"}
+            </DialogTitle>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            {/* Informations client */}
+            <div className="space-y-2">
+              <Label>Nom du client</Label>
+              <Input
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Nom du client"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <Label>Téléphone du client</Label>
+              <Input
+                value={clientPhone}
+                onChange={(e) => setClientPhone(e.target.value)}
+                placeholder="+241 06 12 34 56 78"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <Label>Adresse de livraison</Label>
+              <Textarea
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value)}
+                placeholder="Adresse de livraison"
+                rows={2}
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <Label>Frais de livraison (FCFA)</Label>
+              <Input
+                type="number"
+                value={deliveryFee}
+                onChange={(e) => setDeliveryFee(parseInt(e.target.value) || 0)}
+                placeholder="0"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <Label>Date de livraison</Label>
+              <Input
+                type="date"
+                className="w-full"
+                value={deliveryDate}
+                onChange={(e) => setDeliveryDate(e.target.value)}
+              />
+            </div>
+            
+            {/* Liste des produits */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Produits</Label>
+              </div>
+              
+              {/* Recherche de produits */}
+              <Input
+                placeholder="Rechercher un produit..."
+                value={productSearchQuery}
+                onChange={(e) => setProductSearchQuery(e.target.value)}
+                className="mb-2"
+              />
+              
+              {isLoadingProducts ? (
+                <div className="flex items-center justify-center py-4">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {products
+                    .filter((product) =>
+                      product.name.toLowerCase().includes(productSearchQuery.toLowerCase())
+                    )
+                    .map((product) => {
+                    const existingItem = orderItems.find(
+                      (item) => item.product === product._id
+                    );
+                    const quantity = existingItem?.quantity || 0;
+                    
+                    return (
+                      <div
+                        key={product._id}
+                        className="flex items-center justify-between p-2 border rounded"
+                      >
+                        <div className="flex-1">
+                          <p className="font-medium">{product.name}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {product.price||0} FCFA
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => {
+                              if (quantity > 0) {
+                                setOrderItems((prev) =>
+                                  prev.map((item) =>
+                                    item.product === product._id
+                                      ? { ...item, quantity: quantity - 1 }
+                                      : item
+                                  ).filter((item) => item.quantity > 0)
+                                );
+                                // Mettre à jour le total automatiquement
+                                setOrderTotal((prev) => Math.max(0, prev - (product.price||0)));
+                              }
+                            }}
+                          >
+                            -
+                          </Button>
+                          <span className="w-8 text-center">{quantity}</span>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() => {
+                              if (existingItem) {
+                                setOrderItems((prev) =>
+                                  prev.map((item) =>
+                                    item.product === product._id
+                                      ? { ...item, quantity: quantity + 1 }
+                                      : item
+                                  )
+                                );
+                                // Mettre à jour le total automatiquement
+                                setOrderTotal((prev) => prev + (product.price||0));
+                              } else {
+                                setOrderItems((prev) => [
+                                  ...prev,
+                                  {
+                                    product: product._id,
+                                    quantity: 1,
+                                    price: product.price||0,
+                                  },
+                                ]);
+                                // Mettre à jour le total automatiquement
+                                setOrderTotal((prev) => prev + (product.price||0));
+                              }
+                            }}
+                          >
+                            +
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            
+            {/* Total */}
+            <div className="border-t pt-4 space-y-2">
+              <div className="flex justify-between items-center">
+                <Label>Sous-total (hors livraison):</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    value={orderTotal}
+                    onChange={(e) => setOrderTotal(parseInt(e.target.value) || 0)}
+                    className="w-32 text-right font-semibold"
+                    placeholder="0"
+                  />
+                  <span className="text-sm">FCFA</span>
+                </div>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">Frais de livraison:</span>
+                <span className="text-sm">{deliveryFee} FCFA</span>
+              </div>
+              <div className="flex justify-between items-center border-t pt-2">
+                <span className="font-semibold">Total:</span>
+                <span className="font-bold text-lg">
+                  {orderTotal + deliveryFee} FCFA
+                </span>
+              </div>
+            </div>
+          </div>
+          
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setOrderDialogOpen(false);
+                resetOrderForm();
+              }}
+            >
+              Annuler
+            </Button>
+            <Button
+              onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
+              disabled={isCreatingOrder || isUpdatingOrder || orderTotal <= 0}
+            >
+              {isCreatingOrder || isUpdatingOrder ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  {currentOrder ? "Modification..." : "Création..."}
+                </>
+              ) : (
+                currentOrder ? "Modifier" : "Créer"
+              )}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

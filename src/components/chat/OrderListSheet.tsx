@@ -1,0 +1,367 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { X, Search, Calendar, Loader2, ShoppingCart, MapPin, User, Phone, DollarSign, Package } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { orderService, Order } from "@/services/api";
+import { authService } from "@/services/api";
+import { useToast } from "@/hooks/use-toast";
+
+interface OrderListSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSelectOrder?: (order: Order) => void;
+}
+
+const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetProps) => {
+  const { toast } = useToast();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [deliveryDate, setDeliveryDate] = useState(() => {
+    // Date du jour par défaut au format YYYY-MM-DD
+    const today = new Date();
+    return today.toISOString().split('T')[0];
+  });
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Récupérer le compte actif
+  const getActiveAccount = () => {
+    const user = authService.getUser();
+    if (!user || !user.accounts || user.accounts.length === 0) return null;
+    
+    const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
+    if (activeAccountId) {
+      const account = user.accounts.find((acc) => acc._id === activeAccountId);
+      if (account) return account;
+    }
+    
+    return user.accounts[0];
+  };
+
+  // Charger les commandes
+  const loadOrders = useCallback(async (page: number = 1, append: boolean = false) => {
+    const account = getActiveAccount();
+    if (!account || !account._id) {
+      toast({
+        title: "Erreur",
+        description: "Aucun compte WhatsApp actif trouvé",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (page === 1) {
+      setIsLoading(true);
+    } else {
+      setIsLoadingMore(true);
+    }
+
+    try {
+      const response = await orderService.getOrders({
+        account: account._id,
+        deliveryDate: deliveryDate || undefined,
+        q: searchQuery || undefined,
+        page,
+        limit: 20,
+      });
+
+      if (append) {
+        setOrders((prev) => [...prev, ...response.data]);
+      } else {
+        setOrders(response.data);
+      }
+
+      setCurrentPage(response.page);
+      setHasMore(response.page < response.totalPages);
+      setTotalOrders(response.total);
+    } catch (error) {
+      toast({
+        title: "Erreur",
+        description: error instanceof Error ? error.message : "Impossible de charger les commandes",
+        variant: "destructive",
+      });
+    } finally {
+      setIsLoading(false);
+      setIsLoadingMore(false);
+    }
+  }, [deliveryDate, searchQuery, toast]);
+
+  // Charger les commandes au montage et quand les filtres changent
+  useEffect(() => {
+    if (open) {
+      setCurrentPage(1);
+      setHasMore(true);
+      loadOrders(1, false);
+    }
+  }, [open, deliveryDate, loadOrders]);
+
+  // Recherche avec debounce
+  useEffect(() => {
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
+    searchTimeoutRef.current = setTimeout(() => {
+      setCurrentPage(1);
+      setHasMore(true);
+      loadOrders(1, false);
+    }, 500);
+
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, [searchQuery, loadOrders]);
+
+  // Gérer le scroll infini
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !hasMore || isLoadingMore) return;
+
+    const handleScroll = () => {
+      const { scrollTop, scrollHeight, clientHeight } = container;
+      const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
+
+      if (isNearBottom && hasMore) {
+        loadOrders(currentPage + 1, true);
+      }
+    };
+
+    container.addEventListener("scroll", handleScroll);
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, [hasMore, isLoadingMore, currentPage, loadOrders]);
+
+  // Formater le montant
+  const formatAmount = (amount: number) => {
+    return new Intl.NumberFormat("fr-FR", {
+      style: "currency",
+      currency: "XOF",
+      minimumFractionDigits: 0,
+    }).format(amount);
+  };
+
+  // Formater la date
+  const formatDate = (dateString?: string) => {
+    if (!dateString) return "";
+    const date = new Date(dateString);
+    return date.toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  // Obtenir le badge de statut
+  const getStatusBadge = (status?: string) => {
+    const statusMap: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+      pending: { label: "En attente", variant: "outline" },
+      confirmed: { label: "Confirmée", variant: "default" },
+      shipped: { label: "Expédiée", variant: "secondary" },
+      delivered: { label: "Livrée", variant: "default" },
+      cancelled: { label: "Annulée", variant: "destructive" },
+    };
+
+    const statusInfo = statusMap[status || "pending"] || statusMap.pending;
+    return (
+      <Badge variant={statusInfo.variant} className="text-xs">
+        {statusInfo.label}
+      </Badge>
+    );
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="left" className="w-full sm:w-[400px] p-0 flex flex-col">
+        <SheetHeader className="px-4 py-3 border-b">
+          <div className="flex items-center justify-between">
+            <SheetTitle className="text-lg font-semibold">Commandes</SheetTitle>
+          
+          </div>
+        </SheetHeader>
+
+        <div className="flex flex-col flex-1 overflow-hidden">
+          {/* Filtres */}
+          <div className="p-4 space-y-3 border-b">
+            {/* Recherche et Date sur la même ligne */}
+            <div className="flex items-center gap-2">
+              {/* Recherche */}
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Rechercher une commande..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+
+              {/* Date de livraison */}
+              <div className="relative">
+                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  type="date"
+                  value={deliveryDate}
+                  onChange={(e) => setDeliveryDate(e.target.value)}
+                  className="pl-9 w-auto"
+                />
+              </div>
+            </div>
+
+            {/* Compteur */}
+            {totalOrders > 0 && (
+              <div className="text-sm text-muted-foreground">
+                {totalOrders} commande{totalOrders > 1 ? "s" : ""} trouvée{totalOrders > 1 ? "s" : ""}
+              </div>
+            )}
+          </div>
+
+          {/* Liste des commandes */}
+          <ScrollArea className="flex-1" ref={scrollContainerRef}>
+            <div className="p-4 space-y-3">
+              {isLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-8 text-center">
+                  <ShoppingCart className="h-12 w-12 text-muted-foreground mb-4" />
+                  <p className="text-sm text-muted-foreground">
+                    Aucune commande trouvée
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {orders.map((order) => (
+                    <div
+                      key={order._id}
+                      className="p-4 border rounded-lg hover:bg-primary/10 cursor-pointer transition-colors"
+                      onClick={() => {
+                        if (onSelectOrder) {
+                          onSelectOrder(order);
+                        }
+                      }}
+                    >
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-1">
+                            <ShoppingCart className="h-4 w-4 text-muted-foreground" />
+                            <span className="font-semibold text-sm">
+                              Commande #{order._id.slice(-6)}
+                            </span>
+                          </div>
+                          {order.deliveryDate && (
+                            <div className="flex items-center gap-1 text-xs text-muted-foreground mb-1">
+                              <Calendar className="h-3 w-3" />
+                              {formatDate(order.deliveryDate)}
+                            </div>
+                          )}
+                        </div>
+                        {getStatusBadge(order.status)}
+                      </div>
+
+                      <div className="space-y-1 text-sm">
+                        {order.clientName && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <User className="h-3 w-3" />
+                            <span>{order.clientName}</span>
+                          </div>
+                        )}
+                        {order.clientPhone && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <Phone className="h-3 w-3" />
+                            <span>{order.clientPhone}</span>
+                          </div>
+                        )}
+                        {order.deliveryAddress && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <MapPin className="h-3 w-3" />
+                            <span className="truncate">{order.deliveryAddress}</span>
+                          </div>
+                        )}
+                        
+                        {/* Produits commandés */}
+                        {order.productsInfo && (() => {
+                          try {
+                            const products = JSON.parse(order.productsInfo) as Array<{
+                              productId: string;
+                              productName: string;
+                              quantity: number;
+                              price: number;
+                              total: number;
+                            }>;
+                            
+                            if (products && products.length > 0) {
+                              return (
+                                <div className="mt-2 pt-2 border-t">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <Package className="h-3 w-3 text-muted-foreground" />
+                                    <span className="text-xs font-medium text-muted-foreground">Produits:</span>
+                                  </div>
+                                  <div className="space-y-1">
+                                    {products.map((product, index) => (
+                                      <div key={index} className="flex items-center justify-between text-xs">
+                                        <div className="flex-1">
+                                          <span className="text-muted-foreground">
+                                            {product.productName}
+                                          </span>
+                                          <span className="text-muted-foreground ml-2">
+                                            x{product.quantity}
+                                          </span>
+                                        </div>
+                                        <span className="font-medium">
+                                          {formatAmount(product.total)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            }
+                          } catch (error) {
+                            console.error("Erreur lors du parsing des produits:", error);
+                          }
+                          return null;
+                        })()}
+                        
+                        <div className="flex items-center gap-2 font-semibold pt-1 border-t mt-2">
+                          <DollarSign className="h-3 w-3" />
+                          <span>{formatAmount(order.total)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Indicateur de chargement en bas */}
+                  {isLoadingMore && (
+                    <div className="flex items-center justify-center py-4">
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    </div>
+                  )}
+
+                  {/* Message de fin */}
+                  {!hasMore && orders.length > 0 && (
+                    <div className="text-center text-xs text-muted-foreground py-4">
+                      Toutes les commandes ont été chargées
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </ScrollArea>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+};
+
+export default OrderListSheet;
+

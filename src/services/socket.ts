@@ -144,6 +144,23 @@ export interface SocketMessage {
   createdAt: string;
   updatedAt: string;
   user?: string;
+  conversationData?: {
+    _id: string;
+    contact: {
+      _id: string;
+      name: string;
+      phone: string;
+    };
+    status?: string;
+    unreadCount?: number;
+    tags?: Array<{
+      _id: string;
+      name: string;
+      color?: string;
+    }>;
+    createdAt?: string;
+    updatedAt?: string;
+  };
 }
 
 export interface MessageStatusUpdate {
