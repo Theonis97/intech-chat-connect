@@ -1,7 +1,7 @@
 import { io, Socket } from "socket.io-client";
 import { authService, socketService as apiSocketService } from "./api";
 
-const SOCKET_URL = "http://localhost:3003";
+const SOCKET_URL = "https://intechgabon.com";
 
 class SocketService {
   private socket: Socket | null = null;
