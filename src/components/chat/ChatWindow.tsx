@@ -23,6 +23,7 @@ import {
   ShoppingCart,
   Eye,
   Loader2,
+  UserCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -2244,10 +2245,10 @@ const ChatWindow = ({
                     <div className={`flex items-center ${msg.sender === "user" ? "justify-between" : "justify-end"} gap-2 mt-1`}>
                       {msg.sender === "user" && (
                         <span
-                          className={`text-xs font-medium text-white/80
+                          className={`text-xs font-medium flex items-center text-white/80
                           }`}
                         >
-                          {msg.userName? "👤 "+msg.userName : "🤖 Assistant"}
+                         {msg.userName &&<UserCircle className="h-3 w-3 mr-1" />} {msg.userName? msg.userName : "🤖 Assistant"}
                         </span>
                       )}
                       <div className="flex items-center gap-1">
