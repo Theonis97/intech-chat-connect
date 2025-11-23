@@ -24,6 +24,8 @@ import {
   Eye,
   Loader2,
   UserCircle,
+  ExternalLink,
+  Loader2 as Loader2Icon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -118,6 +120,147 @@ interface Attachment {
   url?: string; // URL du média depuis l'API Graph
   duration?: number; // Durée en secondes pour les messages vocaux
 }
+
+// Interface pour les métadonnées de lien
+interface LinkPreviewData {
+  url: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+}
+
+// Composant pour afficher l'aperçu de lien (comme WhatsApp)
+const LinkPreview = ({ url, isSent }: { url: string; isSent: boolean }) => {
+  const [previewData, setPreviewData] = useState<LinkPreviewData | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const fetchPreview = async () => {
+      setIsLoading(true);
+      setError(false);
+      try {
+        // Utiliser une API proxy pour contourner CORS
+        const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
+        const response = await fetch(proxyUrl);
+        const data = await response.json();
+        
+        if (data.contents) {
+          const html = data.contents;
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(html, 'text/html');
+          
+          // Extraire les métadonnées Open Graph
+          const getMetaContent = (property: string) => {
+            const meta = doc.querySelector(`meta[property="${property}"]`) || 
+                        doc.querySelector(`meta[name="${property}"]`);
+            return meta?.getAttribute('content') || '';
+          };
+          
+          const title = getMetaContent('og:title') || 
+                       doc.querySelector('title')?.textContent || 
+                       url;
+          const description = getMetaContent('og:description') || 
+                            getMetaContent('description') || '';
+          const image = getMetaContent('og:image') || '';
+          const siteName = getMetaContent('og:site_name') || 
+                          new URL(url).hostname.replace('www.', '');
+          
+          setPreviewData({
+            url,
+            title,
+            description,
+            image,
+            siteName,
+          });
+        } else {
+          // Fallback: utiliser juste l'URL
+          setPreviewData({
+            url,
+            title: new URL(url).hostname.replace('www.', ''),
+            siteName: new URL(url).hostname.replace('www.', ''),
+          });
+        }
+      } catch (err) {
+        console.error('Erreur lors du chargement du preview:', err);
+        // Fallback: afficher juste l'URL
+        try {
+          const urlObj = new URL(url);
+          setPreviewData({
+            url,
+            title: urlObj.hostname.replace('www.', ''),
+            siteName: urlObj.hostname.replace('www.', ''),
+          });
+        } catch {
+          setError(true);
+        }
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchPreview();
+  }, [url]);
+
+  if (error) return null;
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`block mt-2 rounded-lg overflow-hidden border ${
+        isSent
+          ? 'bg-white/10 border-white/20'
+          : 'bg-muted border-border'
+      } hover:opacity-90 transition-opacity`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {isLoading ? (
+        <div className={`p-3 flex items-center justify-center ${isSent ? 'text-white/70' : 'text-muted-foreground'}`}>
+          <Loader2Icon className="h-4 w-4 animate-spin mr-2" />
+          <span className="text-xs">Chargement...</span>
+        </div>
+      ) : previewData ? (
+        <>
+          {previewData.image && (
+            <div className="w-full h-40 overflow-hidden bg-muted">
+              <img
+                src={previewData.image}
+                alt={previewData.title}
+                className="w-full h-full object-cover"
+                onError={(e) => {
+                  // Cacher l'image en cas d'erreur
+                  (e.target as HTMLImageElement).style.display = 'none';
+                }}
+              />
+            </div>
+          )}
+          <div className={`p-3 ${isSent ? 'text-white' : 'text-foreground'}`}>
+            {previewData.siteName && (
+              <div className={`text-xs mb-1 ${isSent ? 'text-white/70' : 'text-muted-foreground'}`}>
+                {previewData.siteName.toUpperCase()}
+              </div>
+            )}
+            <div className={`font-medium text-sm mb-1 line-clamp-2 ${isSent ? 'text-white' : 'text-foreground'}`}>
+              {previewData.title}
+            </div>
+            {previewData.description && (
+              <div className={`text-xs line-clamp-2 ${isSent ? 'text-white/80' : 'text-muted-foreground'}`}>
+                {previewData.description}
+              </div>
+            )}
+            <div className={`flex items-center gap-1 mt-2 text-xs ${isSent ? 'text-white/60' : 'text-muted-foreground'}`}>
+              <ExternalLink className="h-3 w-3" />
+              <span className="truncate">{url}</span>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </a>
+  );
+};
 
 // Composant pour lire les messages vocaux
 const VoiceMessagePlayer = ({
@@ -1185,7 +1328,14 @@ const ChatWindow = ({
     }, 0);
   };
 
-  // Fonction pour parser le markdown simple (gras avec *texte*)
+  // Fonction pour extraire les URLs d'un texte
+  const extractUrls = (text: string): string[] => {
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const matches = text.match(urlRegex);
+    return matches || [];
+  };
+
+  // Fonction pour parser le markdown simple (gras avec *texte*) et rendre les liens cliquables
   const parseMarkdown = (text: string) => {
     // Échapper le HTML existant pour éviter les injections
     const escapeHtml = (str: string) => {
@@ -1197,25 +1347,37 @@ const ChatWindow = ({
         .replace(/'/g, "&#039;");
     };
 
-    // Traiter le markdown sur le texte original
+    // D'abord, remplacer les URLs par des liens cliquables
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const processedText = text.replace(urlRegex, (url) => {
+      return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300 underline">${escapeHtml(url)}</a>`;
+    });
+
+    // Traiter le markdown sur le texte traité
     let result = "";
     let i = 0;
 
-    while (i < text.length) {
+    while (i < processedText.length) {
       // Chercher *texte* (simple étoile pour le gras)
       if (
-        text[i] === "*" &&
-        (i === 0 || text[i - 1] !== "*") &&
-        (i === text.length - 1 || text[i + 1] !== "*")
+        processedText[i] === "*" &&
+        (i === 0 || processedText[i - 1] !== "*") &&
+        (i === processedText.length - 1 || processedText[i + 1] !== "*")
       ) {
-        const endIndex = text.indexOf("*", i + 1);
+        const endIndex = processedText.indexOf("*", i + 1);
         if (
           endIndex !== -1 &&
-          (endIndex === text.length - 1 || text[endIndex + 1] !== "*")
+          (endIndex === processedText.length - 1 || processedText[endIndex + 1] !== "*")
         ) {
-          const content = text.substring(i + 1, endIndex);
+          const content = processedText.substring(i + 1, endIndex);
           if (content.trim().length > 0) {
-            result += `<strong>${escapeHtml(content)}</strong>`;
+            // Vérifier si le contenu contient déjà un lien HTML
+            if (content.includes('<a ')) {
+              // Si oui, ne pas échapper le HTML, juste ajouter le strong
+              result += `<strong>${content}</strong>`;
+            } else {
+              result += `<strong>${escapeHtml(content)}</strong>`;
+            }
             i = endIndex + 1;
             continue;
           }
@@ -1223,7 +1385,7 @@ const ChatWindow = ({
       }
 
       // Caractère normal
-      result += escapeHtml(text[i]);
+      result += processedText[i];
       i++;
     }
 
@@ -2230,16 +2392,40 @@ const ChatWindow = ({
 
                     {/* Texte du message avec formatage markdown */}
                     {msg.text && (
-                      <p
-                        className={`text-sm break-words ${
-                          msg.sender === "user"
-                            ? "text-white"
-                            : "text-foreground"
-                        }`}
-                        dangerouslySetInnerHTML={{
-                          __html: parseMarkdown(msg.text),
-                        }}
-                      />
+                      <>
+                          {/* Aperçu de lien (preview) pour la première URL trouvée 
+                          {(() => {
+                          const urls = extractUrls(msg.text);
+                          const firstUrl = urls[0];
+                          if (firstUrl) {
+                            try {
+                              // Vérifier que c'est une URL valide
+                              new URL(firstUrl);
+                              return (
+                                <LinkPreview
+                                  url={firstUrl}
+                                  isSent={msg.sender === "user"}
+                                />
+                              );
+                            } catch {
+                              // URL invalide, ne pas afficher de preview
+                              return null;
+                            }
+                          }
+                          return null;
+                        })()}*/}
+                        <p
+                          className={`text-sm break-words ${
+                            msg.sender === "user"
+                              ? "text-white"
+                              : "text-foreground"
+                          }`}
+                          dangerouslySetInnerHTML={{
+                            __html: parseMarkdown(msg.text),
+                          }}
+                        />
+                    
+                      </>
                     )}
 
                     <div className={`flex items-center ${msg.sender === "user" ? "justify-between" : "justify-end"} gap-2 mt-1`}>
@@ -2578,7 +2764,7 @@ const ChatWindow = ({
                 placeholder="Tapez un message"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                onKeyDown={handleKeyDown}
+                // onKeyDown={handleKeyDown}
                 className="flex-1 resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 p-0 min-h-[24px] max-h-[120px] overflow-y-auto"
                 rows={1}
               />

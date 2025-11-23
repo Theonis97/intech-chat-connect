@@ -170,7 +170,7 @@ const ConversationList = ({
   const filters = [
     { id: "all" as const, label: "Toutes" },
     { id: "unread" as const, label: `Non lus (${unreadCount})` },
-    { id: "open" as const, label: `Ouvert (${openCount})` },
+    // { id: "open" as const, label: `Ouvert (${openCount})` },
     { id: "tags" as const, label: "Étiquettes" },
   ];
 
