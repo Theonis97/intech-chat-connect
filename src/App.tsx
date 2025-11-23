@@ -6,9 +6,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Login from "./pages/Login";
 import Chat from "./pages/Chat";
 import NotFound from "./pages/NotFound";
-import { registerSW } from 'virtual:pwa-register';
 const queryClient = new QueryClient();
-registerSW();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
