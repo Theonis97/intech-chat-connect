@@ -352,7 +352,7 @@ const UserProfile = ({ open, onOpenChange, onLogout, onSwitchAccount }: UserProf
                         ? "bg-primary/10 border-primary"
                         : "hover:bg-accent border-border"
                     }`}
-                    onClick={() => !account.isActive && account.phone !== activeAccount?.phone && handleSwitchAccount(account.id)}
+                    onClick={() => handleSwitchAccount(account.id)}
                   >
                     <Avatar className="h-12 w-12">
                       <AvatarFallback className="bg-primary text-primary-foreground">
