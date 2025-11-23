@@ -316,6 +316,8 @@ export const authService = {
     if (data.token) {
       localStorage.setItem("intechChatToken", data.token);
       localStorage.setItem("intechChatUser", JSON.stringify(data.user));
+      localStorage.setItem("activeWhatsAppAccount", data.user?.accounts?.[0]?._id || "");
+
     }
 
     return data;
