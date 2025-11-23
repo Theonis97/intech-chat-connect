@@ -302,7 +302,7 @@ const ChatWindow = ({
       .filter(l => l.length > 0);
   
     // Besoin d'un minimum de structure
-    if (lines.length < 4) return false;
+    if (lines.length < 3) return false;
   
     // -----------------------------
     // 1. Téléphone
