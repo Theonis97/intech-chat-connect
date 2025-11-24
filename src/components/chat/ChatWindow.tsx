@@ -142,8 +142,10 @@ const LinkPreview = ({
   const [previewData, setPreviewData] = useState<LinkPreviewData | null>(data);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(false);
-console.log(previewData);
-  if (error) return null;
+
+  useEffect(() => {
+    setPreviewData(data);
+  }, [data]);
 
   return (
     <a
@@ -713,14 +715,7 @@ const ChatWindow = ({
       }
       const msg = socketMessage as SocketMessage;
       console.log(
-        "✅ Message parsé - conversation:",
-        msg.conversation,
-        "sender:",
-        msg.sender,
-        "content:",
-        msg.content,
-        "conversationData:",
-        msg.conversationData ? "présent" : "absent"
+        "✅ Message parsé - conversation:",msg
       );
 
       // Si le message contient conversationData et que la conversation actuelle n'existe pas,

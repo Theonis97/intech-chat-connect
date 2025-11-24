@@ -20,6 +20,7 @@ interface CachedMessages {
   messages: Array<{
     id: string;
     text: string;
+    referal?: unknown;
     sender: "user" | "contact";
     timestamp: string;
     status?: "sending" | "sent" | "delivered" | "read" | "failed";
