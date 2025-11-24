@@ -204,6 +204,7 @@ export interface CreateMessageRequest {
 }
 
 export interface Message {
+  referal?: unknown;
   _id: string;
   conversation: string;
   content: string;

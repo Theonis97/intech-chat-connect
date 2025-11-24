@@ -101,6 +101,7 @@ interface ChatWindowProps {
 }
 
 interface Message {
+  referal?: unknown;
   id: string;
   text: string;
   sender: "user" | "contact";
@@ -123,140 +124,91 @@ interface Attachment {
 
 // Interface pour les métadonnées de lien
 interface LinkPreviewData {
-  url: string;
-  title?: string;
-  description?: string;
-  image?: string;
+  source_url?: string;
+  headline?: string;
+  body?: string;
+  image_url?: string;
   siteName?: string;
 }
 
 // Composant pour afficher l'aperçu de lien (comme WhatsApp)
-const LinkPreview = ({ url, isSent }: { url: string; isSent: boolean }) => {
-  const [previewData, setPreviewData] = useState<LinkPreviewData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+const LinkPreview = ({
+  isSent,
+  data,
+}: {
+  data: LinkPreviewData;
+  isSent: boolean;
+}) => {
+  const [previewData, setPreviewData] = useState<LinkPreviewData | null>(data);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(false);
-
-  useEffect(() => {
-    const fetchPreview = async () => {
-      setIsLoading(true);
-      setError(false);
-      try {
-        // Utiliser une API proxy pour contourner CORS
-        const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
-        const response = await fetch(proxyUrl);
-        const data = await response.json();
-        
-        if (data.contents) {
-          const html = data.contents;
-          const parser = new DOMParser();
-          const doc = parser.parseFromString(html, 'text/html');
-          
-          // Extraire les métadonnées Open Graph
-          const getMetaContent = (property: string) => {
-            const meta = doc.querySelector(`meta[property="${property}"]`) || 
-                        doc.querySelector(`meta[name="${property}"]`);
-            return meta?.getAttribute('content') || '';
-          };
-          
-          const title = getMetaContent('og:title') || 
-                       doc.querySelector('title')?.textContent || 
-                       url;
-          const description = getMetaContent('og:description') || 
-                            getMetaContent('description') || '';
-          const image = getMetaContent('og:image') || '';
-          const siteName = getMetaContent('og:site_name') || 
-                          new URL(url).hostname.replace('www.', '');
-          
-          setPreviewData({
-            url,
-            title,
-            description,
-            image,
-            siteName,
-          });
-        } else {
-          // Fallback: utiliser juste l'URL
-          setPreviewData({
-            url,
-            title: new URL(url).hostname.replace('www.', ''),
-            siteName: new URL(url).hostname.replace('www.', ''),
-          });
-        }
-      } catch (err) {
-        console.error('Erreur lors du chargement du preview:', err);
-        // Fallback: afficher juste l'URL
-        try {
-          const urlObj = new URL(url);
-          setPreviewData({
-            url,
-            title: urlObj.hostname.replace('www.', ''),
-            siteName: urlObj.hostname.replace('www.', ''),
-          });
-        } catch {
-          setError(true);
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchPreview();
-  }, [url]);
-
+console.log(previewData);
   if (error) return null;
 
   return (
     <a
-      href={url}
+      href={previewData?.source_url}
       target="_blank"
       rel="noopener noreferrer"
       className={`block mt-2 rounded-lg overflow-hidden border ${
-        isSent
-          ? 'bg-white/10 border-white/20'
-          : 'bg-muted border-border'
+        isSent ? "bg-white/10 border-white/20" : "bg-muted border-border"
       } hover:opacity-90 transition-opacity`}
       onClick={(e) => e.stopPropagation()}
     >
       {isLoading ? (
-        <div className={`p-3 flex items-center justify-center ${isSent ? 'text-white/70' : 'text-muted-foreground'}`}>
+        <div
+          className={`p-3 flex items-center justify-center ${
+            isSent ? "text-white/70" : "text-muted-foreground"
+          }`}
+        >
           <Loader2Icon className="h-4 w-4 animate-spin mr-2" />
           <span className="text-xs">Chargement...</span>
         </div>
       ) : previewData ? (
-        <>
-          {previewData.image && (
-            <div className="w-full h-40 overflow-hidden bg-muted">
+        <div className="flex w-full gap-2">
+          {previewData.image_url && (
+            <div className="w-4/12 sm:w-3/12 overflow-hidden bg-muted">
               <img
-                src={previewData.image}
-                alt={previewData.title}
+                src={previewData.image_url}
+                alt={previewData.headline}
                 className="w-full h-full object-cover"
                 onError={(e) => {
                   // Cacher l'image en cas d'erreur
-                  (e.target as HTMLImageElement).style.display = 'none';
+                  (e.target as HTMLImageElement).style.display = "none";
                 }}
               />
             </div>
           )}
-          <div className={`p-3 ${isSent ? 'text-white' : 'text-foreground'}`}>
-            {previewData.siteName && (
-              <div className={`text-xs mb-1 ${isSent ? 'text-white/70' : 'text-muted-foreground'}`}>
-                {previewData.siteName.toUpperCase()}
+        
+          <div className={`w-8/12 sm:w-9/12 p-1 ${isSent ? "text-white" : "text-foreground"}`}>
+            {previewData.headline && (
+              <div
+                className={`text-sm font-medium line-clamp-1 ${
+                  isSent ? "text-white" : "text-muted-foreground"
+                }`}
+              >
+                {previewData.headline}
               </div>
             )}
-            <div className={`font-medium text-sm mb-1 line-clamp-2 ${isSent ? 'text-white' : 'text-foreground'}`}>
-              {previewData.title}
-            </div>
-            {previewData.description && (
-              <div className={`text-xs line-clamp-2 ${isSent ? 'text-white/80' : 'text-muted-foreground'}`}>
-                {previewData.description}
+            {previewData.body && (
+              <div
+                className={`text-xs line-clamp-3 ${
+                  isSent ? "text-white/80" : "text-muted-foreground"
+                }`}
+              >
+                {previewData.body}
               </div>
             )}
-            <div className={`flex items-center gap-1 mt-2 text-xs ${isSent ? 'text-white/60' : 'text-muted-foreground'}`}>
+            <div
+              className={`flex items-center gap-1 mt-2 text-xs ${
+                isSent ? "text-white/60" : "text-muted-foreground"
+              }`}
+            >
               <ExternalLink className="h-3 w-3" />
-              <span className="truncate">{url}</span>
+              <span className="truncate">{previewData?.source_url}</span>
             </div>
           </div>
-        </>
+        </div>
       ) : null}
     </a>
   );
@@ -402,19 +354,22 @@ const ChatWindow = ({
   const [isLoadingInitial, setIsLoadingInitial] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [messagePage, setMessagePage] = useState(1);
-  
+
   // États pour la gestion des commandes
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
-  const [selectedMessageForOrder, setSelectedMessageForOrder] = useState<Message | null>(null);
+  const [selectedMessageForOrder, setSelectedMessageForOrder] =
+    useState<Message | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
-  const [orderItems, setOrderItems] = useState<Array<{ product: string; quantity: number; price: number }>>([]);
+  const [orderItems, setOrderItems] = useState<
+    Array<{ product: string; quantity: number; price: number }>
+  >([]);
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryFee, setDeliveryFee] = useState(0);
   const [deliveryDate, setDeliveryDate] = useState<string>(() => {
     // Date du jour par défaut au format YYYY-MM-DD
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    return today.toISOString().split("T")[0];
   });
   const [orderTotal, setOrderTotal] = useState(0); // Total éditable (hors frais de livraison)
   const [productSearchQuery, setProductSearchQuery] = useState(""); // Recherche de produits
@@ -423,13 +378,15 @@ const ChatWindow = ({
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isUpdatingOrder, setIsUpdatingOrder] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
-  const [messageOrders, setMessageOrders] = useState<Map<string, string>>(new Map()); // Map messageId -> orderId
+  const [messageOrders, setMessageOrders] = useState<Map<string, string>>(
+    new Map()
+  ); // Map messageId -> orderId
 
   // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
   const scrollToBottom = useCallback(
     (force: boolean = false) => {
       if (force || !isLoadingMore) {
-        messagesEndRef.current?.scrollIntoView({ });
+        messagesEndRef.current?.scrollIntoView({});
       }
     },
     [isLoadingMore]
@@ -438,61 +395,63 @@ const ChatWindow = ({
   // Fonction pour détecter si un message est un récapitulatif de commande
   const isOrderSummary = (messageText: string): boolean => {
     if (!messageText || messageText.trim().length === 0) return false;
-  
+
     const lines = messageText
       .split("\n")
-      .map(l => l.trim())
-      .filter(l => l.length > 0);
-  
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
     // Besoin d'un minimum de structure
     if (lines.length < 3) return false;
-  
+
     // -----------------------------
     // 1. Téléphone
     // -----------------------------
-    const phonePattern = /(\+241|\+?\d{1,3})?[\s.-]?\d{2}[\s.-]?\d{2}[\s.-]?\d{2}[\s.-]?\d{2}/;
-    const hasPhone = lines.some(line => phonePattern.test(line));
-  
+    const phonePattern =
+      /(\+241|\+?\d{1,3})?[\s.-]?\d{2}[\s.-]?\d{2}[\s.-]?\d{2}[\s.-]?\d{2}/;
+    const hasPhone = lines.some((line) => phonePattern.test(line));
+
     // -----------------------------
     // 2. Prix (nombre seul ou avec F/FCFA)
     // -----------------------------
     const pricePattern = /\b\d{3,}(\s*(f|fcfa))?\b/i;
-    const hasPrice = lines.some(line => pricePattern.test(line));
-  
+    const hasPrice = lines.some((line) => pricePattern.test(line));
+
     // -----------------------------
     // 4. Ligne produit (ni prix, ni téléphone)
     // Exemple: "Tazer 801", "Duo Totebag"
     // -----------------------------
-    const productCandidates = lines.filter(line => {
+    const productCandidates = lines.filter((line) => {
       const lower = line.toLowerCase();
-      return (
-        !phonePattern.test(lower) &&
-        !pricePattern.test(lower)
-      );
+      return !phonePattern.test(lower) && !pricePattern.test(lower);
     });
-  
-    const hasProduct = productCandidates.length >= 2;  
-    // Pourquoi >= 2 ?  
-    // Ligne 1 = adresse / lieu  
-    // Ligne 2 = produit  
-  
+
+    const hasProduct = productCandidates.length >= 2;
+    // Pourquoi >= 2 ?
+    // Ligne 1 = adresse / lieu
+    // Ligne 2 = produit
+
     // -----------------------------
     // 5. Structure globale validée ?
     // -----------------------------
-    return (hasPhone && hasPrice) || (hasPhone && hasProduct) || (hasPhone && hasPrice && hasProduct);
+    return (
+      (hasPhone && hasPrice) ||
+      (hasPhone && hasProduct) ||
+      (hasPhone && hasPrice && hasProduct)
+    );
   };
-  
 
   // Fonction pour extraire les informations de commande depuis le message
   const extractOrderInfo = useCallback((messageText: string) => {
     // Diviser le message en lignes non vides
     const lines = messageText
       .split("\n")
-      .map(l => l.trim())
-      .filter(l => l.length > 0);
-    
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
     // Extraire le numéro de téléphone
-    const phonePattern = /(\+241|0[0-9])[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}/;
+    const phonePattern =
+      /(\+241|0[0-9])[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}/;
     let phone = "";
     for (const line of lines) {
       const phoneMatch = line.match(phonePattern);
@@ -501,35 +460,46 @@ const ChatWindow = ({
         break;
       }
     }
-    
+
     // Extraire les prix
     const priceMatches = messageText.match(/([0-9]+)[\s]*(F|f|franc|fcfa)?/g);
-    const prices = priceMatches ? priceMatches.map(m => parseInt(m.replace(/[^0-9]/g, ""))) : [];
-    
+    const prices = priceMatches
+      ? priceMatches.map((m) => parseInt(m.replace(/[^0-9]/g, "")))
+      : [];
+
     // L'adresse est généralement à la première ligne (si elle ne contient pas de prix ni de téléphone)
     let address = "";
     if (lines.length > 0) {
       const firstLine = lines[0];
       // Si la première ligne ne contient pas de prix ni de téléphone, c'est probablement l'adresse
-      if (!phonePattern.test(firstLine) && !/([0-9]+)[\s]*(F|f|franc|fcfa)/i.test(firstLine)) {
+      if (
+        !phonePattern.test(firstLine) &&
+        !/([0-9]+)[\s]*(F|f|franc|fcfa)/i.test(firstLine)
+      ) {
         address = firstLine;
       } else {
         // Sinon, chercher une ligne avec des mots-clés de localisation
-        const locationLines = lines.filter(line => 
-          /(après|derrière|au|à|cité|étage|hôpital|église|station|cinéma|campement|quartier|avenue|rue|boulevard)/i.test(line)
+        const locationLines = lines.filter((line) =>
+          /(après|derrière|au|à|cité|étage|hôpital|église|station|cinéma|campement|quartier|avenue|rue|boulevard)/i.test(
+            line
+          )
         );
         address = locationLines.join(", ").trim();
       }
     }
-    
+
     // Extraire le nom du client (ligne contenant "Client" ou après "Client")
     const clientMatch = messageText.match(/client[:\s]+([^\n]+)/i);
     const client = clientMatch ? clientMatch[1].trim() : "";
-    
+
     // Extraire les frais de livraison
-    const deliveryMatch = messageText.match(/([0-9]+)[\s]*(F|f|franc|fcfa)?[\s]*de[\s]*livraison/i);
-    const deliveryFee = deliveryMatch ? parseInt(deliveryMatch[1].replace(/[^0-9]/g, "")) : 0;
-    
+    const deliveryMatch = messageText.match(
+      /([0-9]+)[\s]*(F|f|franc|fcfa)?[\s]*de[\s]*livraison/i
+    );
+    const deliveryFee = deliveryMatch
+      ? parseInt(deliveryMatch[1].replace(/[^0-9]/g, ""))
+      : 0;
+
     return {
       phone,
       prices,
@@ -576,7 +546,7 @@ const ChatWindow = ({
     // L'URL du média est déjà gérée par le backend et disponible dans mediaUrl
     if (apiMsg.type !== "text" && apiMsg.mediaUrl) {
       attachments.push({
-        id: apiMsg.mediaId||apiMsg.mediaUrl,
+        id: apiMsg.mediaId || apiMsg.mediaUrl,
         type:
           apiMsg.type === "image"
             ? "image"
@@ -601,6 +571,7 @@ const ChatWindow = ({
     return {
       id: apiMsg._id,
       text: apiMsg.content || apiMsg.caption || "",
+      referal: apiMsg.referal || null,
       sender: apiMsg.sender,
       timestamp: formatMessageTime(apiMsg.createdAt || apiMsg.updatedAt),
       status: apiMsg.status,
@@ -751,17 +722,22 @@ const ChatWindow = ({
         "conversationData:",
         msg.conversationData ? "présent" : "absent"
       );
-      
+
       // Si le message contient conversationData et que la conversation actuelle n'existe pas,
       // cela signifie qu'une nouvelle conversation doit être créée
-      if (msg.conversationData && (!conversation || conversation?.id !== msg.conversation)) {
-        console.log("🆕 Nouvelle conversation détectée via socket, notification à Chat.tsx");
+      if (
+        msg.conversationData &&
+        (!conversation || conversation?.id !== msg.conversation)
+      ) {
+        console.log(
+          "🆕 Nouvelle conversation détectée via socket, notification à Chat.tsx"
+        );
         // Notifier Chat.tsx pour créer la nouvelle conversation
         if (onNewConversationFromSocket) {
           onNewConversationFromSocket(msg);
         }
       }
-      
+
       // Mapper le message socket vers le format UI
       const uiMessage = mapAPIMessageToUI(msg as APIMessage);
       console.log("✅ Message mappé vers UI:", uiMessage);
@@ -893,7 +869,14 @@ const ChatWindow = ({
       socketService.off("new_message", handleNewMessage);
       socketService.off("message_status_update", handleMessageStatusUpdate);
     };
-  }, [conversation?.id, conversation?.name, conversation, mapAPIMessageToUI, scrollToBottom, onNewConversationFromSocket]);
+  }, [
+    conversation?.id,
+    conversation?.name,
+    conversation,
+    mapAPIMessageToUI,
+    scrollToBottom,
+    onNewConversationFromSocket,
+  ]);
 
   // Détecter le scroll vers le haut
   const handleScroll = () => {
@@ -1125,11 +1108,12 @@ const ChatWindow = ({
 
     // Récupérer l'utilisateur connecté pour afficher son nom
     const currentUser = getCurrentUser();
-    
+
     // Créer le message localement avec statut "sending"
     const newMessage: Message = {
       id: messageId,
       text: messageText,
+      referal: null,
       sender: "user",
       timestamp,
       status: "sending",
@@ -1350,7 +1334,11 @@ const ChatWindow = ({
     // D'abord, remplacer les URLs par des liens cliquables
     const urlRegex = /(https?:\/\/[^\s]+)/g;
     const processedText = text.replace(urlRegex, (url) => {
-      return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300 underline">${escapeHtml(url)}</a>`;
+      return `<a href="${escapeHtml(
+        url
+      )}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300 underline">${escapeHtml(
+        url
+      )}</a>`;
     });
 
     // Traiter le markdown sur le texte traité
@@ -1367,12 +1355,13 @@ const ChatWindow = ({
         const endIndex = processedText.indexOf("*", i + 1);
         if (
           endIndex !== -1 &&
-          (endIndex === processedText.length - 1 || processedText[endIndex + 1] !== "*")
+          (endIndex === processedText.length - 1 ||
+            processedText[endIndex + 1] !== "*")
         ) {
           const content = processedText.substring(i + 1, endIndex);
           if (content.trim().length > 0) {
             // Vérifier si le contenu contient déjà un lien HTML
-            if (content.includes('<a ')) {
+            if (content.includes("<a ")) {
               // Si oui, ne pas échapper le HTML, juste ajouter le strong
               result += `<strong>${content}</strong>`;
             } else {
@@ -1722,39 +1711,45 @@ const ChatWindow = ({
   // Fonction pour gérer le clic sur "Créer une commande"
   const handleCreateOrderClick = async (msg: Message) => {
     if (!conversation) return;
-    
+
     setSelectedMessageForOrder(msg);
-    
+
     // Extraire les informations de commande depuis le message
     const orderInfo = extractOrderInfo(msg.text);
-    
+
     // Utiliser les informations du contact comme valeurs par défaut
     // Nom du client : utiliser celui détecté, sinon le nom du contact
     setClientName(orderInfo.client || conversation.name || "");
-    
+
     // Téléphone : utiliser celui détecté, sinon le téléphone du contact
     setClientPhone(orderInfo.phone || conversation.phone || "");
-    
+
     // Adresse : utiliser celle détectée
     setDeliveryAddress(orderInfo.address);
-    
+
     // Frais de livraison
     setDeliveryFee(orderInfo.deliveryFee);
-    
+
     // Calculer le total initial depuis les prix extraits
     // Si aucun prix n'est détecté, le total est 0 par défaut
-    const initialTotal = orderInfo.prices.length > 0 
-      ? orderInfo.prices.reduce((sum, price) => sum + price, 0)
-      : 0;
+    const initialTotal =
+      orderInfo.prices.length > 0
+        ? orderInfo.prices.reduce((sum, price) => sum + price, 0)
+        : 0;
     setOrderTotal(initialTotal);
-    
+
     // Charger les produits depuis les boutiques du compte actif
     const account = getActiveAccount();
     if (account && account.shops && account.shops.length > 0) {
       setIsLoadingProducts(true);
       try {
         const response = await productService.getProducts(account.shops);
-        setProducts(response.data?.map((p)=>({...p, price: parseInt(p.min_price||"0")})));
+        setProducts(
+          response.data?.map((p) => ({
+            ...p,
+            price: parseInt(p.min_price || "0"),
+          }))
+        );
       } catch (error) {
         toast({
           title: "Erreur",
@@ -1765,7 +1760,7 @@ const ChatWindow = ({
         setIsLoadingProducts(false);
       }
     }
-    
+
     setOrderDialogOpen(true);
   };
 
@@ -1775,7 +1770,7 @@ const ChatWindow = ({
       const response = await orderService.getOrder(orderId);
       setCurrentOrder(response.data);
       setSelectedMessageForOrder(null);
-      
+
       // Pré-remplir les champs avec les données de la commande
       setClientPhone(response.data.clientPhone || "");
       setClientName(response.data.clientName || "");
@@ -1783,21 +1778,23 @@ const ChatWindow = ({
       setDeliveryFee(response.data.deliveryFee || 0);
       // Date de livraison : utiliser celle de la commande ou la date du jour par défaut
       if (response.data.deliveryDate) {
-        setDeliveryDate(response.data.deliveryDate.split('T')[0]); // Extraire seulement la date (YYYY-MM-DD)
+        setDeliveryDate(response.data.deliveryDate.split("T")[0]); // Extraire seulement la date (YYYY-MM-DD)
       } else {
         const today = new Date();
-        setDeliveryDate(today.toISOString().split('T')[0]);
+        setDeliveryDate(today.toISOString().split("T")[0]);
       }
       // Calculer le sous-total (total - frais de livraison)
       const subtotal = response.data.total - (response.data.deliveryFee || 0);
       setOrderTotal(subtotal);
-      
+
       // Charger les produits
       const account = getActiveAccount();
       if (account && account.shops && account.shops.length > 0) {
         setIsLoadingProducts(true);
         try {
-          const productResponse = await productService.getProducts(account.shops);
+          const productResponse = await productService.getProducts(
+            account.shops
+          );
           setProducts(productResponse.data || []);
         } catch (error) {
           console.error("Erreur lors du chargement des produits:", error);
@@ -1805,16 +1802,24 @@ const ChatWindow = ({
           setIsLoadingProducts(false);
         }
       }
-      
+
       // Convertir les items de la commande
-      const productsInfo = JSON.parse(response.data?.productsInfo || "[]") as Array<{ productId: string; productName: string; quantity: number; price: number; total: number }>;
+      const productsInfo = JSON.parse(
+        response.data?.productsInfo || "[]"
+      ) as Array<{
+        productId: string;
+        productName: string;
+        quantity: number;
+        price: number;
+        total: number;
+      }>;
       const items = productsInfo.map((item) => ({
         product: item.productId,
         quantity: item.quantity,
         price: item.price,
       }));
       setOrderItems(items);
-      
+
       setOrderDialogOpen(true);
     } catch (error) {
       toast({
@@ -1848,7 +1853,7 @@ const ChatWindow = ({
     setIsCreatingOrder(true);
     try {
       const total = orderTotal + deliveryFee;
-      
+
       // Récupérer le compte actif
       const account = getActiveAccount();
       if (!account || !account._id) {
@@ -1860,7 +1865,7 @@ const ChatWindow = ({
         setIsCreatingOrder(false);
         return;
       }
-      
+
       // Formater les informations des produits en tableau stringifié
       const productsInfo = orderItems.map((item) => {
         const product = products.find((p) => p._id === item.product);
@@ -1873,7 +1878,7 @@ const ChatWindow = ({
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
-      
+
       const orderData: CreateOrderRequest = {
         conversation: conversation.id,
         message: selectedMessageForOrder.id,
@@ -1889,7 +1894,7 @@ const ChatWindow = ({
       };
 
       const response = await orderService.createOrder(orderData);
-      
+
       // Mettre à jour le message avec l'ID de la commande
       setMessages((prev) =>
         prev.map((msg) =>
@@ -1898,7 +1903,7 @@ const ChatWindow = ({
             : msg
         )
       );
-      
+
       // Mettre à jour la map des commandes
       setMessageOrders((prev) => {
         const newMap = new Map(prev);
@@ -1921,7 +1926,10 @@ const ChatWindow = ({
     } catch (error) {
       toast({
         title: "Erreur",
-        description: error instanceof Error ? error.message : "Impossible de créer la commande",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Impossible de créer la commande",
         variant: "destructive",
       });
     } finally {
@@ -1952,7 +1960,7 @@ const ChatWindow = ({
     setIsUpdatingOrder(true);
     try {
       const total = orderTotal + deliveryFee;
-      
+
       // Formater les informations des produits en tableau stringifié
       const productsInfo = orderItems.map((item) => {
         const product = products.find((p) => p._id === item.product);
@@ -1965,7 +1973,7 @@ const ChatWindow = ({
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
-      
+
       const updateData: UpdateOrderRequest = {
         items: orderItems,
         productsInfo: productsInfoString,
@@ -1978,7 +1986,7 @@ const ChatWindow = ({
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
-      
+
       toast({
         title: "Succès",
         description: "Commande mise à jour avec succès",
@@ -1989,7 +1997,10 @@ const ChatWindow = ({
     } catch (error) {
       toast({
         title: "Erreur",
-        description: error instanceof Error ? error.message : "Impossible de mettre à jour la commande",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Impossible de mettre à jour la commande",
         variant: "destructive",
       });
     } finally {
@@ -2004,7 +2015,7 @@ const ChatWindow = ({
     setDeliveryFee(0);
     // Réinitialiser à la date du jour
     const today = new Date();
-    setDeliveryDate(today.toISOString().split('T')[0]);
+    setDeliveryDate(today.toISOString().split("T")[0]);
     setOrderTotal(0);
     setProductSearchQuery("");
     setClientPhone("");
@@ -2231,7 +2242,7 @@ const ChatWindow = ({
                   } mb-1`}
                 >
                   <div
-                    className={`max-w-[65%] rounded-lg px-3 py-2 ${
+                    className={`max-w-[80%] sm:max-w-[65%] rounded-lg px-3 py-2 mb-2 ${
                       msg.sender === "user"
                         ? "bg-chat-bubble-sent text-white rounded-tr-none"
                         : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
@@ -2393,27 +2404,12 @@ const ChatWindow = ({
                     {/* Texte du message avec formatage markdown */}
                     {msg.text && (
                       <>
-                          {/* Aperçu de lien (preview) pour la première URL trouvée 
-                          {(() => {
-                          const urls = extractUrls(msg.text);
-                          const firstUrl = urls[0];
-                          if (firstUrl) {
-                            try {
-                              // Vérifier que c'est une URL valide
-                              new URL(firstUrl);
-                              return (
-                                <LinkPreview
-                                  url={firstUrl}
-                                  isSent={msg.sender === "user"}
-                                />
-                              );
-                            } catch {
-                              // URL invalide, ne pas afficher de preview
-                              return null;
-                            }
-                          }
-                          return null;
-                        })()}*/}
+                        {msg.referal && (
+                          <LinkPreview
+                            isSent={msg.sender === "user"}
+                            data={msg.referal as LinkPreviewData}
+                          />
+                        )}
                         <p
                           className={`text-sm break-words ${
                             msg.sender === "user"
@@ -2424,17 +2420,25 @@ const ChatWindow = ({
                             __html: parseMarkdown(msg.text),
                           }}
                         />
-                    
                       </>
                     )}
 
-                    <div className={`flex items-center ${msg.sender === "user" ? "justify-between" : "justify-end"} gap-2 mt-1`}>
+                    <div
+                      className={`flex items-center ${
+                        msg.sender === "user"
+                          ? "justify-between"
+                          : "justify-end"
+                      } gap-2 mt-1`}
+                    >
                       {msg.sender === "user" && (
                         <span
                           className={`text-xs font-medium flex items-center text-white/80
                           }`}
                         >
-                         {msg.userName &&<UserCircle className="h-3 w-3 mr-1" />} {msg.userName? msg.userName : "🤖 Assistant"}
+                          {msg.userName && (
+                            <UserCircle className="h-3 w-3 mr-1" />
+                          )}{" "}
+                          {msg.userName ? msg.userName : "🤖 Assistant"}
                         </span>
                       )}
                       <div className="flex items-center gap-1">
@@ -2467,7 +2471,7 @@ const ChatWindow = ({
                         )}
                       </div>
                     </div>
-                    
+
                     {/* Bouton pour créer/voir la commande si le message est un récapitulatif */}
                     {msg.sender === "user" && isOrderSummary(msg.text) && (
                       <div className="mt-2">
@@ -2477,7 +2481,8 @@ const ChatWindow = ({
                             size="sm"
                             className="w-full bg-primary "
                             onClick={() => {
-                              const orderId = msg.orderId || messageOrders.get(msg.id);
+                              const orderId =
+                                msg.orderId || messageOrders.get(msg.id);
                               if (orderId) {
                                 handleViewOrder(orderId);
                               }
@@ -2890,7 +2895,7 @@ const ChatWindow = ({
               {currentOrder ? "Modifier la commande" : "Créer une commande"}
             </DialogTitle>
           </DialogHeader>
-          
+
           <div className="space-y-4">
             {/* Informations client */}
             <div className="space-y-2">
@@ -2901,7 +2906,7 @@ const ChatWindow = ({
                 placeholder="Nom du client"
               />
             </div>
-            
+
             <div className="space-y-2">
               <Label>Téléphone du client</Label>
               <Input
@@ -2910,7 +2915,7 @@ const ChatWindow = ({
                 placeholder="+241 06 12 34 56 78"
               />
             </div>
-            
+
             <div className="space-y-2">
               <Label>Adresse de livraison</Label>
               <Textarea
@@ -2920,7 +2925,7 @@ const ChatWindow = ({
                 rows={2}
               />
             </div>
-            
+
             <div className="space-y-2">
               <Label>Frais de livraison (FCFA)</Label>
               <Input
@@ -2930,7 +2935,7 @@ const ChatWindow = ({
                 placeholder="0"
               />
             </div>
-            
+
             <div className="space-y-2">
               <Label>Date de livraison</Label>
               <Input
@@ -2940,13 +2945,13 @@ const ChatWindow = ({
                 onChange={(e) => setDeliveryDate(e.target.value)}
               />
             </div>
-            
+
             {/* Liste des produits */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label>Produits</Label>
               </div>
-              
+
               {/* Recherche de produits */}
               <Input
                 placeholder="Rechercher un produit..."
@@ -2954,7 +2959,7 @@ const ChatWindow = ({
                 onChange={(e) => setProductSearchQuery(e.target.value)}
                 className="mb-2"
               />
-              
+
               {isLoadingProducts ? (
                 <div className="flex items-center justify-center py-4">
                   <Loader2 className="h-6 w-6 animate-spin" />
@@ -2963,86 +2968,96 @@ const ChatWindow = ({
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {products
                     .filter((product) =>
-                      product.name.toLowerCase().includes(productSearchQuery.toLowerCase())
+                      product.name
+                        .toLowerCase()
+                        .includes(productSearchQuery.toLowerCase())
                     )
                     .map((product) => {
-                    const existingItem = orderItems.find(
-                      (item) => item.product === product._id
-                    );
-                    const quantity = existingItem?.quantity || 0;
-                    
-                    return (
-                      <div
-                        key={product._id}
-                        className="flex items-center justify-between p-2 border rounded"
-                      >
-                        <div className="flex-1">
-                          <p className="font-medium">{product.name}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {product.price||0} FCFA
-                          </p>
+                      const existingItem = orderItems.find(
+                        (item) => item.product === product._id
+                      );
+                      const quantity = existingItem?.quantity || 0;
+
+                      return (
+                        <div
+                          key={product._id}
+                          className="flex items-center justify-between p-2 border rounded"
+                        >
+                          <div className="flex-1">
+                            <p className="font-medium">{product.name}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {product.price || 0} FCFA
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => {
+                                if (quantity > 0) {
+                                  setOrderItems((prev) =>
+                                    prev
+                                      .map((item) =>
+                                        item.product === product._id
+                                          ? { ...item, quantity: quantity - 1 }
+                                          : item
+                                      )
+                                      .filter((item) => item.quantity > 0)
+                                  );
+                                  // Mettre à jour le total automatiquement
+                                  setOrderTotal((prev) =>
+                                    Math.max(0, prev - (product.price || 0))
+                                  );
+                                }
+                              }}
+                            >
+                              -
+                            </Button>
+                            <span className="w-8 text-center">{quantity}</span>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => {
+                                if (existingItem) {
+                                  setOrderItems((prev) =>
+                                    prev.map((item) =>
+                                      item.product === product._id
+                                        ? { ...item, quantity: quantity + 1 }
+                                        : item
+                                    )
+                                  );
+                                  // Mettre à jour le total automatiquement
+                                  setOrderTotal(
+                                    (prev) => prev + (product.price || 0)
+                                  );
+                                } else {
+                                  setOrderItems((prev) => [
+                                    ...prev,
+                                    {
+                                      product: product._id,
+                                      quantity: 1,
+                                      price: product.price || 0,
+                                    },
+                                  ]);
+                                  // Mettre à jour le total automatiquement
+                                  setOrderTotal(
+                                    (prev) => prev + (product.price || 0)
+                                  );
+                                }
+                              }}
+                            >
+                              +
+                            </Button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => {
-                              if (quantity > 0) {
-                                setOrderItems((prev) =>
-                                  prev.map((item) =>
-                                    item.product === product._id
-                                      ? { ...item, quantity: quantity - 1 }
-                                      : item
-                                  ).filter((item) => item.quantity > 0)
-                                );
-                                // Mettre à jour le total automatiquement
-                                setOrderTotal((prev) => Math.max(0, prev - (product.price||0)));
-                              }
-                            }}
-                          >
-                            -
-                          </Button>
-                          <span className="w-8 text-center">{quantity}</span>
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => {
-                              if (existingItem) {
-                                setOrderItems((prev) =>
-                                  prev.map((item) =>
-                                    item.product === product._id
-                                      ? { ...item, quantity: quantity + 1 }
-                                      : item
-                                  )
-                                );
-                                // Mettre à jour le total automatiquement
-                                setOrderTotal((prev) => prev + (product.price||0));
-                              } else {
-                                setOrderItems((prev) => [
-                                  ...prev,
-                                  {
-                                    product: product._id,
-                                    quantity: 1,
-                                    price: product.price||0,
-                                  },
-                                ]);
-                                // Mettre à jour le total automatiquement
-                                setOrderTotal((prev) => prev + (product.price||0));
-                              }
-                            }}
-                          >
-                            +
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
                 </div>
               )}
             </div>
-            
+
             {/* Total */}
             <div className="border-t pt-4 space-y-2">
               <div className="flex justify-between items-center">
@@ -3051,7 +3066,9 @@ const ChatWindow = ({
                   <Input
                     type="number"
                     value={orderTotal}
-                    onChange={(e) => setOrderTotal(parseInt(e.target.value) || 0)}
+                    onChange={(e) =>
+                      setOrderTotal(parseInt(e.target.value) || 0)
+                    }
                     className="w-32 text-right font-semibold"
                     placeholder="0"
                   />
@@ -3059,7 +3076,9 @@ const ChatWindow = ({
                 </div>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-sm text-muted-foreground">Frais de livraison:</span>
+                <span className="text-sm text-muted-foreground">
+                  Frais de livraison:
+                </span>
                 <span className="text-sm">{deliveryFee} FCFA</span>
               </div>
               <div className="flex justify-between items-center border-t pt-2">
@@ -3070,7 +3089,7 @@ const ChatWindow = ({
               </div>
             </div>
           </div>
-          
+
           <DialogFooter>
             <Button
               variant="outline"
@@ -3090,8 +3109,10 @@ const ChatWindow = ({
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                   {currentOrder ? "Modification..." : "Création..."}
                 </>
+              ) : currentOrder ? (
+                "Modifier"
               ) : (
-                currentOrder ? "Modifier" : "Créer"
+                "Créer"
               )}
             </Button>
           </DialogFooter>
