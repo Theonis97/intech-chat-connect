@@ -11,6 +11,7 @@ import {
   DollarSign,
   Package,
   Clipboard,
+  Copy,
 } from "lucide-react";
 import {
   Sheet,
@@ -211,6 +212,77 @@ const OrderListSheet = ({
     );
   };
 
+  // Fonction pour copier une commande dans le format demandé
+  const copyOrderToClipboard = async (order: Order, e: React.MouseEvent) => {
+    e.stopPropagation(); // Empêcher le clic sur la commande
+
+    const lines: string[] = [];
+
+    // Ligne 1: Adresse
+    if (order.deliveryAddress) {
+      lines.push(order.deliveryAddress);
+    }
+
+    // Ligne 2: Produits et quantité (format: 2 Duo + 3 Autre)
+    if (order.productsInfo) {
+      try {
+        const products = JSON.parse(order.productsInfo) as Array<{
+          productId: string;
+          productName: string;
+          quantity: number;
+          price: number;
+          total: number;
+        }>;
+
+        if (products && products.length > 0) {
+          const productsLine = products
+            .map((p) => `${p.quantity} ${p.productName}`)
+            .join(" + ");
+          lines.push(productsLine);
+        }
+      } catch (error) {
+        console.error("Erreur lors du parsing des produits:", error);
+      }
+    }
+
+    // Ligne 3: Montant total
+    lines.push(formatAmount(order.total));
+
+    // Ligne 4: Numéros de téléphone
+    const phones: string[] = [];
+    if (order.clientPhone) {
+      phones.push(order.clientPhone);
+    }
+    if (order.secondPhone) {
+      phones.push(order.secondPhone);
+    }
+    if (phones.length > 0) {
+      lines.push(phones.join(" / "));
+    }
+
+    // Ligne 5: Note (si elle existe)
+    if (order.orderNote) {
+      lines.push(order.orderNote);
+    }
+
+    const textToCopy = lines.join("\n");
+
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      toast({
+        title: "Copié !",
+        description: "La commande a été copiée dans le presse-papiers",
+      });
+    } catch (error) {
+      console.error("Erreur lors de la copie:", error);
+      toast({
+        title: "Erreur",
+        description: "Impossible de copier la commande",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -301,7 +373,18 @@ const OrderListSheet = ({
                             </div>
                           )}
                         </div>
-                        {getStatusBadge(order.status)}
+                        <div className="flex items-center gap-2">
+                          {getStatusBadge(order.status)}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 hover:bg-primary/20"
+                            onClick={(e) => copyOrderToClipboard(order, e)}
+                            title="Copier la commande"
+                          >
+                            <Copy className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </div>
 
                       <div className="space-y-1 text-sm">
