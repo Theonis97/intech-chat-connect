@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Search,
@@ -26,6 +27,7 @@ import {
   UserCircle,
   ExternalLink,
   Loader2 as Loader2Icon,
+  ShoppingCartIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -88,6 +90,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
+import Fuse from "fuse.js";
 
 interface ChatWindowProps {
   conversation?: Conversation;
@@ -144,6 +147,7 @@ const LinkPreview = ({
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    console.log("data", data);
     setPreviewData(data);
   }, [data]);
 
@@ -156,6 +160,7 @@ const LinkPreview = ({
         isSent ? "bg-white/10 border-white/20" : "bg-muted border-border"
       } hover:opacity-90 transition-opacity`}
       onClick={(e) => e.stopPropagation()}
+      key={previewData?.source_url}
     >
       {isLoading ? (
         <div
@@ -181,8 +186,12 @@ const LinkPreview = ({
               />
             </div>
           )}
-        
-          <div className={`w-8/12 sm:w-9/12 p-1 ${isSent ? "text-white" : "text-foreground"}`}>
+
+          <div
+            className={`w-8/12 sm:w-9/12 p-1 ${
+              isSent ? "text-white" : "text-foreground"
+            }`}
+          >
             {previewData.headline && (
               <div
                 className={`text-sm font-medium line-clamp-1 ${
@@ -376,6 +385,9 @@ const ChatWindow = ({
   const [orderTotal, setOrderTotal] = useState(0); // Total éditable (hors frais de livraison)
   const [productSearchQuery, setProductSearchQuery] = useState(""); // Recherche de produits
   const [clientPhone, setClientPhone] = useState("");
+  const [secondPhone, setSecondPhone] = useState("");
+  const [orderNote, setOrderNote] = useState("");
+
   const [clientName, setClientName] = useState("");
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isUpdatingOrder, setIsUpdatingOrder] = useState(false);
@@ -443,71 +455,93 @@ const ChatWindow = ({
     );
   };
 
+  const parseProducts = (line: string) => {
+    return line.split("+").map((item) => {
+      item = item.trim();
+      const match = item.match(/^(\d+)?\s*(.+)$/); // nombre optionnel suivi du nom du produit
+      if (match) {
+        const quantity = match[1] ? parseInt(match[1], 10) : 1;
+        const product = match[2].trim();
+        return { quantity, product };
+      } else {
+        return { quantity: 1, product: item };
+      }
+    });
+  };
+
   // Fonction pour extraire les informations de commande depuis le message
   const extractOrderInfo = useCallback((messageText: string) => {
-    // Diviser le message en lignes non vides
+    if (!messageText || messageText.trim().length === 0) return null;
+
+    // Diviser et nettoyer les lignes
     const lines = messageText
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l.length > 0);
 
-    // Extraire le numéro de téléphone
-    const phonePattern =
-      /(\+241|0[0-9])[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}[\s.]?[0-9]{2}/;
+    if (lines.length < 3) return null;
+
+    // Regex téléphone (Gabon, Cameroun, CI)
+    const phonePattern = /(\+?(241|237|225)|0)([ .-]?[0-9]{2}){4}/;
+
     let phone = "";
     for (const line of lines) {
-      const phoneMatch = line.match(phonePattern);
-      if (phoneMatch) {
-        phone = phoneMatch[0].replace(/\s/g, "");
+      const m = line.match(phonePattern);
+      if (m) {
+        phone = m[0].replace(/[^0-9+]/g, "");
         break;
       }
     }
 
-    // Extraire les prix
-    const priceMatches = messageText.match(/([0-9]+)[\s]*(F|f|franc|fcfa)?/g);
-    const prices = priceMatches
-      ? priceMatches.map((m) => parseInt(m.replace(/[^0-9]/g, "")))
-      : [];
+    // Adresse = première ligne (presque toujours vrai)
+    const address = lines[0];
 
-    // L'adresse est généralement à la première ligne (si elle ne contient pas de prix ni de téléphone)
-    let address = "";
-    if (lines.length > 0) {
-      const firstLine = lines[0];
-      // Si la première ligne ne contient pas de prix ni de téléphone, c'est probablement l'adresse
-      if (
-        !phonePattern.test(firstLine) &&
-        !/([0-9]+)[\s]*(F|f|franc|fcfa)/i.test(firstLine)
-      ) {
-        address = firstLine;
-      } else {
-        // Sinon, chercher une ligne avec des mots-clés de localisation
-        const locationLines = lines.filter((line) =>
-          /(après|derrière|au|à|cité|étage|hôpital|église|station|cinéma|campement|quartier|avenue|rue|boulevard)/i.test(
-            line
-          )
-        );
-        address = locationLines.join(", ").trim();
-      }
+    // PRODUITS = 2ᵉ ligne (séparés par +)
+    const productLine = lines[1];
+    const products = parseProducts(productLine);
+
+    // PRIX = chercher une ligne contenant chiffres et éventuellement "+"
+    const priceLine = lines.find((l) => /[0-9]/.test(l));
+    let rawPrices = [];
+
+    if (priceLine) {
+      rawPrices = priceLine
+        .split("+")
+        .map((p) => p.trim())
+        .map((p) => parseInt(p.replace(/[^0-9]/g, "")))
+        .filter((n) => !isNaN(n));
     }
 
-    // Extraire le nom du client (ligne contenant "Client" ou après "Client")
-    const clientMatch = messageText.match(/client[:\s]+([^\n]+)/i);
-    const client = clientMatch ? clientMatch[1].trim() : "";
+    let prices = [...rawPrices];
+    let levelAmount = 0;
 
-    // Extraire les frais de livraison
-    const deliveryMatch = messageText.match(
-      /([0-9]+)[\s]*(F|f|franc|fcfa)?[\s]*de[\s]*livraison/i
-    );
-    const deliveryFee = deliveryMatch
-      ? parseInt(deliveryMatch[1].replace(/[^0-9]/g, ""))
-      : 0;
+    // CAS 1 : produits === prix
+    if (prices.length === products.length) {
+      // ok direct
+    }
+
+    // CAS 2 : 1 produit + plusieurs prix → dernier = niveau
+    else if (products.length === 1 && prices.length > 1) {
+      levelAmount = prices[prices.length - 1];
+      prices = [prices[0]]; // prix du produit
+    }
+
+    // CAS 3 : plusieurs produits + 1 prix → un prix pour tout
+    else if (products.length > 1 && prices.length === 1) {
+      const unique = prices[0];
+      prices = products.map(() => unique);
+    }
+
+    // TOTAL
+    const total = prices.reduce((a, b) => a + b, 0) + levelAmount;
 
     return {
-      phone,
-      prices,
       address,
-      client,
-      deliveryFee,
+      products,
+      prices,
+      deliveryFee: levelAmount,
+      total,
+      phone,
     };
   }, []);
 
@@ -699,6 +733,32 @@ const ChatWindow = ({
     loadInitialMessages();
   }, [loadInitialMessages]);
 
+  useEffect(() => {
+    if (!products.length) {
+      getProducts();
+    }
+  }, []);
+
+  const getProducts = async () => {
+    // Charger les produits
+    const account = getActiveAccount();
+    if (account && account.shops && account.shops.length > 0) {
+      setIsLoadingProducts(true);
+      try {
+        const productResponse = await productService.getProducts(account.shops);
+        const allProducts = productResponse.data?.map((p) => ({
+          ...p,
+          price: parseInt(p.min_price || "0"),
+        }));
+        setProducts(allProducts || []);
+      } catch (error) {
+        console.error("Erreur lors du chargement des produits:", error);
+      } finally {
+        setIsLoadingProducts(false);
+      }
+    }
+  };
+
   // Intégration Socket.io pour les nouveaux messages et mises à jour de statut
   useEffect(() => {
     // if (!conversation?.id) {
@@ -714,9 +774,7 @@ const ChatWindow = ({
         return;
       }
       const msg = socketMessage as SocketMessage;
-      console.log(
-        "✅ Message parsé - conversation:",msg
-      );
+      console.log("✅ Message parsé - conversation:", msg);
 
       // Si le message contient conversationData et que la conversation actuelle n'existe pas,
       // cela signifie qu'une nouvelle conversation doit être créée
@@ -1704,60 +1762,88 @@ const ChatWindow = ({
   };
 
   // Fonction pour gérer le clic sur "Créer une commande"
-  const handleCreateOrderClick = async (msg: Message) => {
+  const handleCreateOrderClick = async (msg: Message, isMsg:boolean=false) => {
     if (!conversation) return;
-
-    setSelectedMessageForOrder(msg);
+    if(isMsg)
+      setSelectedMessageForOrder(msg);
 
     // Extraire les informations de commande depuis le message
     const orderInfo = extractOrderInfo(msg.text);
-
     // Utiliser les informations du contact comme valeurs par défaut
     // Nom du client : utiliser celui détecté, sinon le nom du contact
-    setClientName(orderInfo.client || conversation.name || "");
+    setClientName(conversation.name || "");
 
     // Téléphone : utiliser celui détecté, sinon le téléphone du contact
-    setClientPhone(orderInfo.phone || conversation.phone || "");
+    setClientPhone(conversation.phone || "");
+    setSecondPhone(orderInfo?.phone || "");
 
     // Adresse : utiliser celle détectée
-    setDeliveryAddress(orderInfo.address);
+    setDeliveryAddress(orderInfo?.address);
 
     // Frais de livraison
-    setDeliveryFee(orderInfo.deliveryFee);
+    setDeliveryFee(orderInfo?.deliveryFee || 0);
 
     // Calculer le total initial depuis les prix extraits
-    // Si aucun prix n'est détecté, le total est 0 par défaut
-    const initialTotal =
-      orderInfo.prices.length > 0
-        ? orderInfo.prices.reduce((sum, price) => sum + price, 0)
-        : 0;
-    setOrderTotal(initialTotal);
+
 
     // Charger les produits depuis les boutiques du compte actif
-    const account = getActiveAccount();
-    if (account && account.shops && account.shops.length > 0) {
-      setIsLoadingProducts(true);
-      try {
-        const response = await productService.getProducts(account.shops);
-        setProducts(
-          response.data?.map((p) => ({
-            ...p,
-            price: parseInt(p.min_price || "0"),
-          }))
-        );
-      } catch (error) {
-        toast({
-          title: "Erreur",
-          description: "Impossible de charger les produits",
-          variant: "destructive",
-        });
-      } finally {
-        setIsLoadingProducts(false);
-      }
+    let items = []
+   if (orderInfo?.products && isMsg) {
+      items = await parseAndMatchProducts(orderInfo?.products, products);
+
+      if (items.length) setOrderItems(items);
+      setOrderTotal(orderInfo?.total || 0);
+
+    }
+
+    if(conversation.lastProduct && !items.length){
+      const product = products.find((v)=>v._id==conversation.lastProduct)
+      setOrderItems([{product: product._id, price: parseInt(product.min_price||"0"), quantity: 1}])
+      setOrderTotal(parseInt(product.min_price||"0"));
+
     }
 
     setOrderDialogOpen(true);
   };
+
+  async function parseAndMatchProducts(
+    orderProducts: any[],
+    productList: Product[]
+  ): Promise<Array<{ product: string; quantity: number; price: number }>> {
+    // 2️⃣ Préparer Fuse.js pour le fuzzy search
+    const fuse = new Fuse(
+      productList.map((p) => ({
+        productId: p._id,
+        name: p.name,
+        price: parseInt(p.min_price || "0"),
+      })),
+      {
+        keys: ["name"],
+        threshold: 0.7,
+      }
+    );
+
+    // 3️⃣ Faire le matching
+    const matchedProducts = orderProducts.map((orderProd) => {
+      const result = fuse.search(orderProd?.product);
+      if (result.length > 0) {
+        const item = result[0].item;
+        return {
+          product: item.productId,
+          quantity: orderProd?.quantity||1,
+          price: item.price,
+        };
+      } else {
+        return {
+          product: orderProd?.product, // si non trouvé, on garde le nom
+          quantity: orderProd.quantity||1,
+          price: 0,
+        };
+      }
+    });
+
+    return matchedProducts;
+  }
 
   // Fonction pour voir une commande existante
   const handleViewOrder = async (orderId: string) => {
@@ -1768,6 +1854,8 @@ const ChatWindow = ({
 
       // Pré-remplir les champs avec les données de la commande
       setClientPhone(response.data.clientPhone || "");
+      setSecondPhone(response.data.secondPhone || "");
+      setOrderNote(response.data.orderNote || "");
       setClientName(response.data.clientName || "");
       setDeliveryAddress(response.data.deliveryAddress || "");
       setDeliveryFee(response.data.deliveryFee || 0);
@@ -1781,22 +1869,6 @@ const ChatWindow = ({
       // Calculer le sous-total (total - frais de livraison)
       const subtotal = response.data.total - (response.data.deliveryFee || 0);
       setOrderTotal(subtotal);
-
-      // Charger les produits
-      const account = getActiveAccount();
-      if (account && account.shops && account.shops.length > 0) {
-        setIsLoadingProducts(true);
-        try {
-          const productResponse = await productService.getProducts(
-            account.shops
-          );
-          setProducts(productResponse.data || []);
-        } catch (error) {
-          console.error("Erreur lors du chargement des produits:", error);
-        } finally {
-          setIsLoadingProducts(false);
-        }
-      }
 
       // Convertir les items de la commande
       const productsInfo = JSON.parse(
@@ -1870,13 +1942,14 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
+          code: product.code
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
 
       const orderData: CreateOrderRequest = {
         conversation: conversation.id,
-        message: selectedMessageForOrder.id,
+        message: selectedMessageForOrder?.id,
         account: account._id,
         items: orderItems,
         productsInfo: productsInfoString,
@@ -1884,8 +1957,10 @@ const ChatWindow = ({
         deliveryAddress: deliveryAddress || undefined,
         deliveryFee: deliveryFee || undefined,
         clientPhone: clientPhone || undefined,
+        secondPhone,
         clientName: clientName || undefined,
         deliveryDate: deliveryDate || undefined,
+        orderNote
       };
 
       const response = await orderService.createOrder(orderData);
@@ -1965,6 +2040,7 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
+          code: product?.code
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
@@ -1977,7 +2053,9 @@ const ChatWindow = ({
         deliveryFee: deliveryFee || undefined,
         deliveryDate: deliveryDate || undefined,
         clientPhone: clientPhone || undefined,
+        secondPhone,
         clientName: clientName || undefined,
+        orderNote
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
@@ -2014,6 +2092,8 @@ const ChatWindow = ({
     setOrderTotal(0);
     setProductSearchQuery("");
     setClientPhone("");
+    setOrderNote("");
+    setSecondPhone("");
     setClientName("");
     setCurrentOrder(null);
     setSelectedMessageForOrder(null);
@@ -2069,6 +2149,14 @@ const ChatWindow = ({
             className="text-white hover:bg-white/10"
           >
             <Search className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-white hover:bg-white/10"
+            onClick={() => handleCreateOrderClick(messages?.[0])}
+          >
+            <ShoppingCartIcon className="h-5 w-5" />
           </Button>
           {conversation && (
             <>
@@ -2491,7 +2579,7 @@ const ChatWindow = ({
                             variant="outline"
                             size="sm"
                             className="w-full bg-primary "
-                            onClick={() => handleCreateOrderClick(msg)}
+                            onClick={() => handleCreateOrderClick(msg, true)}
                           >
                             <ShoppingCart className="h-4 w-4 mr-2" />
                             Créer une commande
@@ -2893,54 +2981,57 @@ const ChatWindow = ({
 
           <div className="space-y-4">
             {/* Informations client */}
-            <div className="space-y-2">
-              <Label>Nom du client</Label>
-              <Input
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="Nom du client"
-              />
-            </div>
 
-            <div className="space-y-2">
-              <Label>Téléphone du client</Label>
-              <Input
-                value={clientPhone}
-                onChange={(e) => setClientPhone(e.target.value)}
-                placeholder="+241 06 12 34 56 78"
-              />
+            <div className="flex  items-center gap-2">
+              <div className="space-y-2 w-6/12">
+                <Label>Numéro Principal</Label>
+                <Input
+                  value={clientPhone}
+                  onChange={(e) => setClientPhone(e.target.value)}
+                  placeholder="+241 06 12 34 56 78"
+                />
+              </div>
+              <div className="space-y-2 w-6/12">
+                <Label>Autre nuéméro</Label>
+                <Input
+                  value={secondPhone}
+                  onChange={(e) => setSecondPhone(e.target.value)}
+                  placeholder="+241 06 12 34 56 78"
+                />
+              </div>
             </div>
-
             <div className="space-y-2">
               <Label>Adresse de livraison</Label>
               <Textarea
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
                 placeholder="Adresse de livraison"
-                rows={2}
+                rows={1}
               />
             </div>
+            <div className="flex  items-center gap-2">
+              <div className="space-y-2 w-6/12 ">
+                <Label>Frais de livraison (FCFA)</Label>
+                <Input
+                  type="number"
+                  value={deliveryFee}
+                  onChange={(e) =>
+                    setDeliveryFee(parseInt(e.target.value) || 0)
+                  }
+                  placeholder="0"
+                />
+              </div>
 
-            <div className="space-y-2">
-              <Label>Frais de livraison (FCFA)</Label>
-              <Input
-                type="number"
-                value={deliveryFee}
-                onChange={(e) => setDeliveryFee(parseInt(e.target.value) || 0)}
-                placeholder="0"
-              />
+              <div className="space-y-2 w-6/12">
+                <Label>Date de livraison</Label>
+                <Input
+                  type="date"
+                  className="w-full"
+                  value={deliveryDate}
+                  onChange={(e) => setDeliveryDate(e.target.value)}
+                />
+              </div>
             </div>
-
-            <div className="space-y-2">
-              <Label>Date de livraison</Label>
-              <Input
-                type="date"
-                className="w-full"
-                value={deliveryDate}
-                onChange={(e) => setDeliveryDate(e.target.value)}
-              />
-            </div>
-
             {/* Liste des produits */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -3052,6 +3143,19 @@ const ChatWindow = ({
                 </div>
               )}
             </div>
+
+            
+            <div className="space-y-2">
+                <Label>Note complementaire</Label>
+                <Input
+                  type="text"
+                  value={orderNote}
+                  onChange={(e) =>
+                    setOrderNote(e.target.value)
+                  }
+                  placeholder="Ex: Urgent..."
+                />
+              </div>
 
             {/* Total */}
             <div className="border-t pt-4 space-y-2">

@@ -20,6 +20,7 @@ import { cacheService } from "@/services/cache";
 import { useToast } from "@/hooks/use-toast";
 
 export interface Conversation {
+  lastProduct?: string;
   id: string;
   name: string;
   phone: string;
@@ -62,7 +63,7 @@ const mapAPIConversationToUI = (apiConv: APIConversation): Conversation => {
     apiConv.lastMessage &&
     typeof apiConv.lastMessage === "object" &&
     "content" in apiConv.lastMessage
-      ? (apiConv.lastMessage as { content?: string }).content || ""
+      ? (apiConv.lastMessage as { content?: string }).content || (apiConv.lastMessage as { type?: string }).type ||""
       : "";
 
   return {
@@ -70,6 +71,7 @@ const mapAPIConversationToUI = (apiConv: APIConversation): Conversation => {
     name: apiConv.contact.name,
     phone: apiConv.contact.phone,
     lastMessage: lastMessageContent,
+    lastProduct: apiConv.lastProduct,
     timestamp: formatRelativeTime(apiConv.updatedAt || apiConv.createdAt),
     unread: apiConv.unreadCount || 0,
     status: (apiConv.status === "open" ? "open" : "closed") as
@@ -181,8 +183,7 @@ const Chat = () => {
             // Fusionner : nouvelles conversations en premier, puis celles de l'API
             return [...newOnes, ...newConversations];
           });
-          if (!selectedConversation)
-            setSelectedConversation(newConversations[0].id);
+         
 
           // Mettre en cache seulement si pas de recherche
           if (!search) {
@@ -482,6 +483,11 @@ const Chat = () => {
       }
     }
   }, [navigate, loadConversations, loadTags, selectedConversation]);
+
+  useEffect(()=>{
+    if (!selectedConversation&& !isMobile&& conversations.length)
+      setSelectedConversation(conversations[0].id);
+  },[isMobile, conversations])
 
   // Recherche avec debounce
   useEffect(() => {

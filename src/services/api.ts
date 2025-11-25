@@ -22,6 +22,7 @@ export interface Product {
   description?: string;
   image?: string;
   shop: string;
+  code?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -33,6 +34,8 @@ export interface OrderItem {
 }
 
 export interface Order {
+  secondPhone?: string;
+  orderNote?: string;
   productsInfo: string;
   _id: string;
   conversation: string;
@@ -50,6 +53,7 @@ export interface Order {
 }
 
 export interface CreateOrderRequest {
+  secondPhone?: string;
   conversation: string;
   message: string;
   account: string;
@@ -65,6 +69,8 @@ export interface CreateOrderRequest {
   deliveryDate?: string;
   clientPhone?: string;
   clientName?: string;
+  orderNote?: string;
+
 }
 
 export interface UpdateOrderRequest {
@@ -79,8 +85,11 @@ export interface UpdateOrderRequest {
   deliveryFee?: number;
   deliveryDate?: string;
   clientPhone?: string;
+  secondPhone?: string;
   clientName?: string;
   status?: string;
+  orderNote?: string;
+
 }
 
 export interface User {
@@ -158,6 +167,7 @@ export interface ConversationContact {
 }
 
 export interface Conversation {
+  lastProduct?: string;
   _id: string;
   contact: ConversationContact;
   account: string;
@@ -833,6 +843,12 @@ export const orderService = {
     if (data.clientPhone) {
       formData.append("clientPhone", data.clientPhone);
     }
+    if (data.secondPhone) {
+      formData.append("secondPhone", data.secondPhone);
+    }
+    if (data.orderNote) {
+      formData.append("orderNote", data.orderNote);
+    }
     if (data.clientName) {
       formData.append("clientName", data.clientName);
     }
@@ -890,11 +906,17 @@ export const orderService = {
     if (data.clientPhone !== undefined) {
       formData.append("clientPhone", data.clientPhone);
     }
+    if (data.secondPhone !== undefined) {
+      formData.append("secondPhone", data.secondPhone);
+    }
     if (data.clientName !== undefined) {
       formData.append("clientName", data.clientName);
     }
     if (data.status !== undefined) {
       formData.append("status", data.status);
+    }
+    if (data.orderNote !== undefined) {
+      formData.append("orderNote", data.orderNote);
     }
 
     const response = await apiClient.put<{ data: Order }>(

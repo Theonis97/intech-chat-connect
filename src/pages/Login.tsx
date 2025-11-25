@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ const Login = () => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!email || !password) {
       toast({
         title: "Erreur",
@@ -30,18 +30,19 @@ const Login = () => {
 
     try {
       const response = await authService.login({ email, password });
-      
+
       toast({
         title: "Connexion réussie",
         description: `Bienvenue ${response.user.name || response.user.email} !`,
       });
-      
+
       navigate("/chat");
     } catch (error) {
-      const errorMessage = error instanceof Error 
-        ? error.message 
-        : "Une erreur est survenue lors de la connexion";
-      
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Une erreur est survenue lors de la connexion";
+
       toast({
         title: "Erreur de connexion",
         description: errorMessage,
@@ -52,6 +53,10 @@ const Login = () => {
     }
   };
 
+  useEffect(() => {
+    if (authService.isAuthenticated()) navigate("/chat");
+  }, []);
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-chat-bg">
       <div className="w-full max-w-md p-8 bg-background rounded-lg shadow-lg">
@@ -60,7 +65,9 @@ const Login = () => {
             <MessageCircle className="w-8 h-8 text-primary-foreground" />
           </div>
           <h1 className="text-3xl font-bold text-foreground">Intech Chat</h1>
-          <p className="text-muted-foreground mt-2">Connectez-vous pour continuer</p>
+          <p className="text-muted-foreground mt-2">
+            Connectez-vous pour continuer
+          </p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">
@@ -88,8 +95,8 @@ const Login = () => {
             />
           </div>
 
-          <Button 
-            type="submit" 
+          <Button
+            type="submit"
             className="w-full bg-primary hover:bg-primary/90"
             disabled={isLoading}
           >

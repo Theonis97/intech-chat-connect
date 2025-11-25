@@ -1,6 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { X, Search, Calendar, Loader2, ShoppingCart, MapPin, User, Phone, DollarSign, Package } from "lucide-react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  X,
+  Search,
+  Calendar,
+  Loader2,
+  ShoppingCart,
+  MapPin,
+  User,
+  Phone,
+  DollarSign,
+  Package,
+  Clipboard,
+} from "lucide-react";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +32,11 @@ interface OrderListSheetProps {
   onSelectOrder?: (order: Order) => void;
 }
 
-const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetProps) => {
+const OrderListSheet = ({
+  open,
+  onOpenChange,
+  onSelectOrder,
+}: OrderListSheetProps) => {
   const { toast } = useToast();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -24,7 +45,7 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
   const [deliveryDate, setDeliveryDate] = useState(() => {
     // Date du jour par défaut au format YYYY-MM-DD
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    return today.toISOString().split("T")[0];
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -36,63 +57,69 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
   const getActiveAccount = () => {
     const user = authService.getUser();
     if (!user || !user.accounts || user.accounts.length === 0) return null;
-    
+
     const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
     if (activeAccountId) {
       const account = user.accounts.find((acc) => acc._id === activeAccountId);
       if (account) return account;
     }
-    
+
     return user.accounts[0];
   };
 
   // Charger les commandes
-  const loadOrders = useCallback(async (page: number = 1, append: boolean = false) => {
-    const account = getActiveAccount();
-    if (!account || !account._id) {
-      toast({
-        title: "Erreur",
-        description: "Aucun compte WhatsApp actif trouvé",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (page === 1) {
-      setIsLoading(true);
-    } else {
-      setIsLoadingMore(true);
-    }
-
-    try {
-      const response = await orderService.getOrders({
-        account: account._id,
-        deliveryDate: deliveryDate || undefined,
-        q: searchQuery || undefined,
-        page,
-        limit: 20,
-      });
-
-      if (append) {
-        setOrders((prev) => [...prev, ...response.data]);
-      } else {
-        setOrders(response.data);
+  const loadOrders = useCallback(
+    async (page: number = 1, append: boolean = false) => {
+      const account = getActiveAccount();
+      if (!account || !account._id) {
+        toast({
+          title: "Erreur",
+          description: "Aucun compte WhatsApp actif trouvé",
+          variant: "destructive",
+        });
+        return;
       }
 
-      setCurrentPage(response.page);
-      setHasMore(response.page < response.totalPages);
-      setTotalOrders(response.total);
-    } catch (error) {
-      toast({
-        title: "Erreur",
-        description: error instanceof Error ? error.message : "Impossible de charger les commandes",
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-      setIsLoadingMore(false);
-    }
-  }, [deliveryDate, searchQuery, toast]);
+      if (page === 1) {
+        setIsLoading(true);
+      } else {
+        setIsLoadingMore(true);
+      }
+
+      try {
+        const response = await orderService.getOrders({
+          account: account._id,
+          deliveryDate: deliveryDate || undefined,
+          q: searchQuery || undefined,
+          page,
+          limit: 20,
+        });
+
+        if (append) {
+          setOrders((prev) => [...prev, ...response.data]);
+        } else {
+          setOrders(response.data);
+        }
+
+        setCurrentPage(response.page);
+        setHasMore(response.page < response.totalPages);
+        setTotalOrders(response.total);
+      } catch (error) {
+        toast({
+          title: "Erreur",
+          description:
+            error instanceof Error
+              ? error.message
+              : "Impossible de charger les commandes",
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
+    },
+    [deliveryDate, searchQuery, toast]
+  );
 
   // Charger les commandes au montage et quand les filtres changent
   useEffect(() => {
@@ -162,7 +189,13 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
 
   // Obtenir le badge de statut
   const getStatusBadge = (status?: string) => {
-    const statusMap: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+    const statusMap: Record<
+      string,
+      {
+        label: string;
+        variant: "default" | "secondary" | "destructive" | "outline";
+      }
+    > = {
       pending: { label: "En attente", variant: "outline" },
       confirmed: { label: "Confirmée", variant: "default" },
       shipped: { label: "Expédiée", variant: "secondary" },
@@ -180,11 +213,13 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="w-full sm:w-[400px] p-0 flex flex-col">
+      <SheetContent
+        side="left"
+        className="w-full sm:w-[400px] p-0 flex flex-col"
+      >
         <SheetHeader className="px-4 py-3 border-b">
           <div className="flex items-center justify-between">
             <SheetTitle className="text-lg font-semibold">Commandes</SheetTitle>
-          
           </div>
         </SheetHeader>
 
@@ -219,7 +254,8 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
             {/* Compteur */}
             {totalOrders > 0 && (
               <div className="text-sm text-muted-foreground">
-                {totalOrders} commande{totalOrders > 1 ? "s" : ""} trouvée{totalOrders > 1 ? "s" : ""}
+                {totalOrders} commande{totalOrders > 1 ? "s" : ""} trouvée
+                {totalOrders > 1 ? "s" : ""}
               </div>
             )}
           </div>
@@ -278,60 +314,82 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
                         {order.clientPhone && (
                           <div className="flex items-center gap-2 text-muted-foreground">
                             <Phone className="h-3 w-3" />
-                            <span>{order.clientPhone}</span>
+                            <span>
+                              {order.clientPhone}{" "}
+                              {order.secondPhone && "/" + order.secondPhone}
+                            </span>
                           </div>
                         )}
                         {order.deliveryAddress && (
                           <div className="flex items-center gap-2 text-muted-foreground">
                             <MapPin className="h-3 w-3" />
-                            <span className="truncate">{order.deliveryAddress}</span>
+                            <span className="truncate">
+                              {order.deliveryAddress}
+                            </span>
                           </div>
                         )}
-                        
+                        {order.orderNote && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <Clipboard className="h-3 w-3" />
+                            <span className="truncate">{order.orderNote}</span>
+                          </div>
+                        )}
+
                         {/* Produits commandés */}
-                        {order.productsInfo && (() => {
-                          try {
-                            const products = JSON.parse(order.productsInfo) as Array<{
-                              productId: string;
-                              productName: string;
-                              quantity: number;
-                              price: number;
-                              total: number;
-                            }>;
-                            
-                            if (products && products.length > 0) {
-                              return (
-                                <div className="mt-2 pt-2 border-t">
-                                  <div className="flex items-center gap-2 mb-2">
-                                    <Package className="h-3 w-3 text-muted-foreground" />
-                                    <span className="text-xs font-medium text-muted-foreground">Produits:</span>
-                                  </div>
-                                  <div className="space-y-1">
-                                    {products.map((product, index) => (
-                                      <div key={index} className="flex items-center justify-between text-xs">
-                                        <div className="flex-1">
-                                          <span className="text-muted-foreground">
-                                            {product.productName}
-                                          </span>
-                                          <span className="text-muted-foreground ml-2">
-                                            x{product.quantity}
+                        {order.productsInfo &&
+                          (() => {
+                            try {
+                              const products = JSON.parse(
+                                order.productsInfo
+                              ) as Array<{
+                                productId: string;
+                                productName: string;
+                                quantity: number;
+                                price: number;
+                                total: number;
+                              }>;
+
+                              if (products && products.length > 0) {
+                                return (
+                                  <div className="mt-2 pt-2 border-t">
+                                    <div className="flex items-center gap-2 mb-2">
+                                      <Package className="h-3 w-3 text-muted-foreground" />
+                                      <span className="text-xs font-medium text-muted-foreground">
+                                        Produits:
+                                      </span>
+                                    </div>
+                                    <div className="space-y-1">
+                                      {products.map((product, index) => (
+                                        <div
+                                          key={index}
+                                          className="flex items-center justify-between text-xs"
+                                        >
+                                          <div className="flex-1">
+                                            <span className="text-muted-foreground">
+                                              {product.productName}
+                                            </span>
+                                            <span className="text-muted-foreground ml-2">
+                                              x{product.quantity}
+                                            </span>
+                                          </div>
+                                          <span className="font-medium">
+                                            {formatAmount(product.total)}
                                           </span>
                                         </div>
-                                        <span className="font-medium">
-                                          {formatAmount(product.total)}
-                                        </span>
-                                      </div>
-                                    ))}
+                                      ))}
+                                    </div>
                                   </div>
-                                </div>
+                                );
+                              }
+                            } catch (error) {
+                              console.error(
+                                "Erreur lors du parsing des produits:",
+                                error
                               );
                             }
-                          } catch (error) {
-                            console.error("Erreur lors du parsing des produits:", error);
-                          }
-                          return null;
-                        })()}
-                        
+                            return null;
+                          })()}
+
                         <div className="flex items-center gap-2 font-semibold pt-1 border-t mt-2">
                           <DollarSign className="h-3 w-3" />
                           <span>{formatAmount(order.total)}</span>
@@ -364,4 +422,3 @@ const OrderListSheet = ({ open, onOpenChange, onSelectOrder }: OrderListSheetPro
 };
 
 export default OrderListSheet;
-
