@@ -30,6 +30,14 @@ interface CachedMessages {
       url?: string;
       duration?: number;
     }>;
+    replyTo?: {
+      id: string;
+      text: string;
+      sender: "user" | "contact";
+      messageId: string;
+      type?: string;
+      mediaUrl?: string;
+    }
   }>;
   page: number;
   totalPages: number;

@@ -28,6 +28,8 @@ import {
   ExternalLink,
   Loader2 as Loader2Icon,
   ShoppingCartIcon,
+  Reply,
+  CornerDownRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -104,6 +106,9 @@ interface ChatWindowProps {
 }
 
 interface Message {
+  messageId?: string;
+  type?: string;
+  mediaUrl?: string;
   referal?: unknown;
   id: string;
   text: string;
@@ -114,6 +119,14 @@ interface Message {
   userName?: string;
   isAssistant?: boolean;
   orderId?: string; // ID de la commande associée si elle existe
+  replyTo?: {
+    id: string;
+    text: string;
+    sender: "user" | "contact";
+    messageId: string;
+    type?: string;
+    mediaUrl?: string;
+  };
 }
 
 interface Attachment {
@@ -317,6 +330,173 @@ const VoiceMessagePlayer = ({
   );
 };
 
+// Composant pour le message avec swipe pour répondre (comme WhatsApp)
+const SwipeableMessage = ({
+  children,
+  onSwipeReply,
+  isUserMessage,
+}: {
+  children: React.ReactNode;
+  onSwipeReply: () => void;
+  isUserMessage: boolean;
+}) => {
+  const [translateX, setTranslateX] = useState(0);
+  const [isHovered, setIsHovered] = useState(false);
+  const startXRef = useRef(0);
+  const startYRef = useRef(0);
+  const isTouchActiveRef = useRef(false);
+  const hasTriggeredRef = useRef(false);
+  const isHorizontalSwipeRef = useRef<boolean | null>(null);
+
+  // Seuils plus bas pour être plus réactif
+  const SWIPE_THRESHOLD = 50; // Distance minimale pour déclencher la réponse
+  const MAX_SWIPE = 80; // Distance maximale de swipe
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startXRef.current = e.touches[0].clientX;
+    startYRef.current = e.touches[0].clientY;
+    isTouchActiveRef.current = true;
+    hasTriggeredRef.current = false;
+    isHorizontalSwipeRef.current = null;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!isTouchActiveRef.current) return;
+
+    const currentX = e.touches[0].clientX;
+    const currentY = e.touches[0].clientY;
+    const diffX = currentX - startXRef.current;
+    const diffY = currentY - startYRef.current;
+
+    // Déterminer si c'est un swipe horizontal ou vertical (une seule fois)
+    if (isHorizontalSwipeRef.current === null) {
+      if (Math.abs(diffX) > 10 || Math.abs(diffY) > 10) {
+        isHorizontalSwipeRef.current = Math.abs(diffX) > Math.abs(diffY);
+      }
+    }
+
+    // Si c'est un scroll vertical, ne rien faire
+    if (isHorizontalSwipeRef.current === false) return;
+
+    // Messages utilisateur: swipe vers la gauche (diff négatif)
+    // Messages contact: swipe vers la droite (diff positif)
+    const isValidSwipe = isUserMessage ? diffX < 0 : diffX > 0;
+    const absDiff = Math.abs(diffX);
+
+    if (isValidSwipe && isHorizontalSwipeRef.current) {
+      // Empêcher le scroll pendant le swipe horizontal
+      e.preventDefault();
+
+      // Effet élastique pour une sensation plus naturelle
+      const progress = Math.min(absDiff / MAX_SWIPE, 1);
+      const easedProgress = 1 - Math.pow(1 - progress, 3); // Ease out cubic
+      const newTranslate = easedProgress * MAX_SWIPE * (isUserMessage ? -1 : 1);
+
+      setTranslateX(newTranslate);
+
+      // Vibration haptique quand on atteint le seuil
+      if (absDiff >= SWIPE_THRESHOLD && !hasTriggeredRef.current) {
+        hasTriggeredRef.current = true;
+        if (navigator.vibrate) {
+          navigator.vibrate(30);
+        }
+      }
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const absDiff = Math.abs(translateX);
+    if (absDiff >= SWIPE_THRESHOLD) {
+      onSwipeReply();
+      // Petite vibration de confirmation
+      if (navigator.vibrate) {
+        navigator.vibrate(15);
+      }
+    }
+    setTranslateX(0);
+    isTouchActiveRef.current = false;
+    isHorizontalSwipeRef.current = null;
+  };
+
+  const handleTouchCancel = () => {
+    setTranslateX(0);
+    isTouchActiveRef.current = false;
+    isHorizontalSwipeRef.current = null;
+  };
+
+  // Calculer l'opacité et la position de l'icône
+  const absTranslate = Math.abs(translateX);
+  const iconOpacity = Math.min(absTranslate / 30, 1);
+  const isThresholdReached = absTranslate >= SWIPE_THRESHOLD;
+
+  return (
+    <div
+      className="relative group"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      style={{ touchAction: "pan-y" }}
+    >
+      {/* Bouton de réponse au survol (desktop) */}
+      <div
+        className={`absolute top-1/2 -translate-y-1/2 z-10 transition-all duration-150 ${
+          isHovered ? "opacity-100 scale-100" : "opacity-0 scale-90"
+        } ${
+          isUserMessage
+            ? "left-0 -translate-x-full pr-2"
+            : "right-0 translate-x-full pl-2"
+        }`}
+      >
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onSwipeReply();
+          }}
+          className="rounded-full p-2 bg-muted/80 hover:bg-primary hover:text-white text-muted-foreground transition-colors duration-150 shadow-md backdrop-blur-sm"
+          title="Répondre"
+        >
+          <Reply className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Icône de réponse lors du swipe (mobile) */}
+      <div
+        className={`absolute top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none transition-transform duration-100 ${
+          isUserMessage ? "right-2" : "left-2"
+        }`}
+        style={{
+          opacity: iconOpacity,
+          transform: `translateY(-50%) scale(${0.8 + iconOpacity * 0.2})`,
+        }}
+      >
+        <div
+          className={`rounded-full p-2 shadow-lg transition-all duration-100 ${
+            isThresholdReached
+              ? "bg-primary text-white scale-110"
+              : "bg-muted/90 text-muted-foreground"
+          }`}
+        >
+          <Reply className={`h-5 w-5 ${isUserMessage ? "scale-x-[-1]" : ""}`} />
+        </div>
+      </div>
+
+      {/* Contenu du message */}
+      <div
+        className="transition-transform duration-200 ease-out"
+        style={{
+          transform: `translateX(${translateX}px)`,
+          transitionDuration: isTouchActiveRef.current ? "0ms" : "200ms",
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
 const ChatWindow = ({
   conversation,
   tags,
@@ -365,6 +545,9 @@ const ChatWindow = ({
   const [isLoadingInitial, setIsLoadingInitial] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [messagePage, setMessagePage] = useState(1);
+
+  // État pour la réponse à un message (swipe reply)
+  const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
 
   // États pour la gestion des commandes
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
@@ -614,6 +797,10 @@ const ChatWindow = ({
       attachments: attachments.length > 0 ? attachments : undefined,
       userName: userName,
       isAssistant: apiMsg.isAssistant || false,
+      type: apiMsg.type,
+      mediaUrl: apiMsg.mediaUrl,
+      messageId: apiMsg.messageId,
+      replyTo: apiMsg.replyTo,
     };
   }, []);
 
@@ -1173,13 +1360,26 @@ const ChatWindow = ({
       attachments: attachments.length > 0 ? [...attachments] : undefined,
       userName: currentUser?.name,
       isAssistant: false,
+      // Inclure le message en réponse si présent
+      replyTo: replyToMessage
+        ? {
+            id: replyToMessage.id,
+            text: replyToMessage.text,
+            sender: replyToMessage.sender,
+            messageId: replyToMessage.messageId,
+            type: replyToMessage.type,
+            mediaUrl: replyToMessage.mediaUrl,
+          }
+        : undefined,
     };
 
     setMessages([...messages, newMessage]);
 
     const currentMessage = messageText;
     const currentAttachments = [...attachments];
+    const currentReplyTo = replyToMessage; // Garder une référence pour l'API
     setMessage("");
+    setReplyToMessage(null); // Réinitialiser la réponse
     setAttachments([]);
 
     try {
@@ -1239,7 +1439,8 @@ const ChatWindow = ({
           normalizedPhone,
           mediaResponse.id,
           mediaType,
-          currentMessage || undefined
+          currentMessage || undefined,
+          replyToMessage?.messageId || ""
         );
       } else if (currentMessage) {
         // Normaliser le numéro de téléphone (enlever les espaces et le +)
@@ -1252,7 +1453,8 @@ const ChatWindow = ({
           account.phone_id,
           account.token,
           normalizedPhone,
-          currentMessage
+          currentMessage,
+          replyToMessage?.messageId || ""
         );
       } else {
         throw new Error("Aucun contenu à envoyer");
@@ -1298,6 +1500,16 @@ const ChatWindow = ({
         sender: "user",
         token: account.token,
         mimeType: mimeType,
+        replyTo: replyToMessage
+          ? {
+              id: replyToMessage.id,
+              text: replyToMessage.text,
+              sender: replyToMessage.sender,
+              messageId: replyToMessage.messageId,
+              type: replyToMessage.type,
+              mediaUrl: replyToMessage.mediaUrl,
+            }
+          : undefined,
       });
 
       // Mettre à jour le message avec le statut "sent"
@@ -1762,10 +1974,12 @@ const ChatWindow = ({
   };
 
   // Fonction pour gérer le clic sur "Créer une commande"
-  const handleCreateOrderClick = async (msg: Message, isMsg:boolean=false) => {
+  const handleCreateOrderClick = async (
+    msg: Message,
+    isMsg: boolean = false
+  ) => {
     if (!conversation) return;
-    if(isMsg)
-      setSelectedMessageForOrder(msg);
+    if (isMsg) setSelectedMessageForOrder(msg);
 
     // Extraire les informations de commande depuis le message
     const orderInfo = extractOrderInfo(msg.text);
@@ -1785,22 +1999,25 @@ const ChatWindow = ({
 
     // Calculer le total initial depuis les prix extraits
 
-
     // Charger les produits depuis les boutiques du compte actif
-    let items = []
-   if (orderInfo?.products && isMsg) {
+    let items = [];
+    if (orderInfo?.products && isMsg) {
       items = await parseAndMatchProducts(orderInfo?.products, products);
 
       if (items.length) setOrderItems(items);
       setOrderTotal(orderInfo?.total || 0);
-
     }
 
-    if(conversation.lastProduct && !items.length){
-      const product = products.find((v)=>v._id==conversation.lastProduct)
-      setOrderItems([{product: product._id, price: parseInt(product.min_price||"0"), quantity: 1}])
-      setOrderTotal(parseInt(product.min_price||"0"));
-
+    if (conversation.lastProduct && !items.length) {
+      const product = products.find((v) => v._id == conversation.lastProduct);
+      setOrderItems([
+        {
+          product: product._id,
+          price: parseInt(product.min_price || "0"),
+          quantity: 1,
+        },
+      ]);
+      setOrderTotal(parseInt(product.min_price || "0"));
     }
 
     setOrderDialogOpen(true);
@@ -1830,13 +2047,13 @@ const ChatWindow = ({
         const item = result[0].item;
         return {
           product: item.productId,
-          quantity: orderProd?.quantity||1,
+          quantity: orderProd?.quantity || 1,
           price: item.price,
         };
       } else {
         return {
           product: orderProd?.product, // si non trouvé, on garde le nom
-          quantity: orderProd.quantity||1,
+          quantity: orderProd.quantity || 1,
           price: 0,
         };
       }
@@ -1899,7 +2116,7 @@ const ChatWindow = ({
 
   // Fonction pour créer une commande
   const handleCreateOrder = async () => {
-    if (!conversation || !selectedMessageForOrder) {
+    if (!conversation) {
       toast({
         title: "Erreur",
         description: "Informations manquantes",
@@ -1942,14 +2159,14 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
-          code: product.code
+          code: product.code,
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
 
       const orderData: CreateOrderRequest = {
         conversation: conversation.id,
-        message: selectedMessageForOrder?.id,
+        message: selectedMessageForOrder?.id || "",
         account: account._id,
         items: orderItems,
         productsInfo: productsInfoString,
@@ -1960,7 +2177,7 @@ const ChatWindow = ({
         secondPhone,
         clientName: clientName || undefined,
         deliveryDate: deliveryDate || undefined,
-        orderNote
+        orderNote,
       };
 
       const response = await orderService.createOrder(orderData);
@@ -1968,7 +2185,7 @@ const ChatWindow = ({
       // Mettre à jour le message avec l'ID de la commande
       setMessages((prev) =>
         prev.map((msg) =>
-          msg.id === selectedMessageForOrder.id
+          msg.id === selectedMessageForOrder?.id
             ? { ...msg, orderId: response.data._id }
             : msg
         )
@@ -1977,7 +2194,7 @@ const ChatWindow = ({
       // Mettre à jour la map des commandes
       setMessageOrders((prev) => {
         const newMap = new Map(prev);
-        newMap.set(selectedMessageForOrder.id, response.data._id);
+        newMap.set(selectedMessageForOrder?.id, response.data._id);
         return newMap;
       });
 
@@ -2040,7 +2257,7 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
-          code: product?.code
+          code: product?.code,
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
@@ -2055,7 +2272,7 @@ const ChatWindow = ({
         clientPhone: clientPhone || undefined,
         secondPhone,
         clientName: clientName || undefined,
-        orderNote
+        orderNote,
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
@@ -2114,10 +2331,12 @@ const ChatWindow = ({
 
   return (
     <div
-      className={`${isMobile ? "w-full" : "flex-1"} flex flex-col bg-chat-bg`}
+      className={`${
+        isMobile ? " position-fixed w-full" : "flex-1"
+      } flex flex-col bg-chat-bg`}
     >
       {/* Chat Header */}
-      <div className="bg-chat-header p-3 flex items-center gap-3">
+      <div className={`bg-chat-header p-3 flex items-center gap-3`}>
         {/* Bouton retour sur mobile */}
         {isMobile && onBack && (
           <Button
@@ -2262,7 +2481,7 @@ const ChatWindow = ({
       {/* Messages Area */}
       <div
         ref={messagesContainerRef}
-        className="flex-1 overflow-y-auto p-4 space-y-1"
+        className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-1"
         onScroll={handleScroll}
       >
         {/* Indicateur de chargement initial */}
@@ -2319,276 +2538,402 @@ const ChatWindow = ({
                     </span>
                   </div>
                 )}
-                <div
-                  className={`flex ${
-                    msg.sender === "user" ? "justify-end" : "justify-start"
-                  } mb-1`}
+                <SwipeableMessage
+                  onSwipeReply={() => {
+                    setReplyToMessage(msg);
+                    textareaRef.current?.focus();
+                  }}
+                  isUserMessage={msg.sender === "user"}
                 >
                   <div
-                    className={`max-w-[80%] sm:max-w-[65%] rounded-lg px-3 py-2 mb-2 ${
-                      msg.sender === "user"
-                        ? "bg-chat-bubble-sent text-white rounded-tr-none"
-                        : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
-                    }`}
+                    className={`flex ${
+                      msg.sender === "user" ? "justify-end" : "justify-start"
+                    } mb-1`}
                   >
-                    {/* Pièces jointes */}
-                    {msg.attachments &&
-                      msg.attachments.length > 0 &&
-                      (() => {
-                        const images = msg.attachments.filter(
-                          (a) => a.type === "image" && (a.preview || a.url)
-                        );
-                        const videos = msg.attachments.filter(
-                          (a) => a.type === "video" && (a.preview || a.url)
-                        );
-                        const documents = msg.attachments.filter(
-                          (a) => a.type === "document"
-                        );
+                    <div
+                      className={`max-w-[80%] sm:max-w-[65%] rounded-lg px-3 py-2 mb-2 ${
+                        msg.sender === "user"
+                          ? "bg-chat-bubble-sent text-white rounded-tr-none"
+                          : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
+                      }`}
+                    >
+                      {/* Message cité (réponse) */}
+                      {msg.replyTo && (
+                        <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">
+                          {/* Barre colorée latérale */}
+                          <div
+                            className={`w-1 self-stretch rounded-full ${
+                              msg.replyTo.sender === "user"
+                                ? "bg-primary"
+                                : "bg-green-500"
+                            }`}
+                          />
 
-                        // Combiner images et vidéos pour la galerie
-                        const media = [
-                          ...images.map((a) => ({
-                            ...a,
-                            mediaType: "image" as const,
-                          })),
-                          ...videos.map((a) => ({
-                            ...a,
-                            mediaType: "video" as const,
-                          })),
-                        ];
-                        const mediaUrls = media.map((m) => ({
-                          src: m.preview || m.url || "",
-                          type: m.mediaType,
-                        }));
+                          {/* Aperçu du média si présent */}
+                          {msg.replyTo.type != "text" && (
+                            <div className="flex-shrink-0">
+                              {msg.replyTo.type === "image" && (
+                                <div className="w-10 h-10 rounded overflow-hidden bg-muted">
+                                  <img
+                                    src={msg.replyTo.mediaUrl || ""}
+                                    alt="Aperçu"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              )}
+                              {msg.replyTo.type === "video" && (
+                                <div className="w-10 h-10 rounded overflow-hidden bg-muted flex items-center justify-center">
+                                  <Play className="h-5 w-5 text-muted-foreground" />
+                                </div>
+                              )}
+                              {msg.replyTo.type === "audio" && (
+                                <div className="w-10 h-10 rounded overflow-hidden bg-muted flex items-center justify-center">
+                                  <Mic className="h-5 w-5 text-muted-foreground" />
+                                </div>
+                              )}
+                              {msg.replyTo.type === "document" && (
+                                <div className="w-10 h-10 rounded overflow-hidden bg-muted flex items-center justify-center">
+                                  <FileText className="h-5 w-5 text-muted-foreground" />
+                                </div>
+                              )}
+                            </div>
+                          )}
 
-                        return (
-                          <div className="mb-2 space-y-2">
-                            {/* Galerie d'images et vidéos */}
-                            {media.length > 0 && (
-                              <div
-                                className={`grid gap-1 rounded-lg overflow-hidden ${
-                                  media.length === 1
-                                    ? "grid-cols-1"
-                                    : media.length === 2
-                                    ? "grid-cols-2"
-                                    : media.length === 3
-                                    ? "grid-cols-2 grid-rows-2"
-                                    : "grid-cols-2 grid-rows-2"
-                                }`}
-                                style={{
-                                  maxWidth:
-                                    media.length === 1 ? "250px" : "280px",
-                                  width: "100%",
-                                }}
-                              >
-                                {media.slice(0, 4).map((attachment, idx) => {
-                                  const isFirstInThree =
-                                    media.length === 3 && idx === 0;
-                                  return (
-                                    <div
-                                      key={attachment.id}
-                                      className={`relative cursor-pointer group ${
-                                        isFirstInThree ? "row-span-2" : ""
-                                      }`}
-                                      style={{
-                                        aspectRatio: isFirstInThree ? "1" : "1",
-                                      }}
-                                      onClick={() =>
-                                        setSelectedImage({
-                                          src:
-                                            attachment.preview ||
-                                            attachment.url ||
-                                            "",
-                                          index: idx,
-                                          allMedia: mediaUrls,
-                                        })
-                                      }
-                                    >
-                                      {attachment.mediaType === "image" ? (
-                                        <img
-                                          src={
-                                            attachment.preview || attachment.url
-                                          }
-                                          alt={attachment.file?.name || "Image"}
-                                          className="w-full h-full object-cover rounded"
-                                        />
-                                      ) : (
-                                        <>
-                                          <video
+                          <div className="flex-1 min-w-0">
+                            <div
+                              className={`text-xs font-medium ${
+                                msg.replyTo.sender === "user"
+                                  ? "text-primary"
+                                  : "text-green-500"
+                              }`}
+                            >
+                              {msg.replyTo.sender === "user"
+                                ? "Vous"
+                                : conversation?.name || "Contact"}
+                            </div>
+                            <div className="text-xs text-muted-foreground truncate flex items-center gap-1">
+                              {msg.replyTo.type === "image" && (
+                                <Camera className="h-3 w-3" />
+                              )}
+                              {msg.replyTo.type === "video" && (
+                                <Play className="h-3 w-3" />
+                              )}
+                              {msg.replyTo.type === "audio" && (
+                                <Mic className="h-3 w-3" />
+                              )}
+                              {msg.replyTo.type === "document" && (
+                                <FileText className="h-3 w-3" />
+                              )}
+
+                              {msg.replyTo.text ||
+                                (msg.replyTo?.type === "image"
+                                  ? "Photo"
+                                  : msg.replyTo?.type === "video"
+                                  ? "Vidéo"
+                                  : msg.replyTo?.type === "audio"
+                                  ? "Message vocal"
+                                  : msg.replyTo?.type === "document"
+                                  ? "Document"
+                                  : "Média")}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {/* {msg.replyTo && (
+                        <div
+                          className={`mb-2 p-2 rounded border-l-4 ${
+                            msg.sender === "user"
+                              ? "bg-white/10 border-white/50"
+                              : "bg-muted border-primary"
+                          }`}
+                        >
+
+                          <div
+                            className={`text-xs font-medium mb-1 ${
+                              msg.sender === "user"
+                                ? "text-white/80"
+                                : "text-primary"
+                            }`}
+                          >
+                            {msg.replyTo.sender === "user"
+                              ? "Vous"
+                              : conversation?.name || "Contact"}
+                          </div>
+                          <div
+                            className={`text-xs line-clamp-2 ${
+                              msg.sender === "user"
+                                ? "text-white/70"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {msg.replyTo.text || "📷 Média"}
+                          </div>
+                        </div>
+                      )} */}
+                      {/* Pièces jointes */}
+                      {msg.attachments &&
+                        msg.attachments.length > 0 &&
+                        (() => {
+                          const images = msg.attachments.filter(
+                            (a) => a.type === "image" && (a.preview || a.url)
+                          );
+                          const videos = msg.attachments.filter(
+                            (a) => a.type === "video" && (a.preview || a.url)
+                          );
+                          const documents = msg.attachments.filter(
+                            (a) => a.type === "document"
+                          );
+
+                          // Combiner images et vidéos pour la galerie
+                          const media = [
+                            ...images.map((a) => ({
+                              ...a,
+                              mediaType: "image" as const,
+                            })),
+                            ...videos.map((a) => ({
+                              ...a,
+                              mediaType: "video" as const,
+                            })),
+                          ];
+                          const mediaUrls = media.map((m) => ({
+                            src: m.preview || m.url || "",
+                            type: m.mediaType,
+                          }));
+
+                          return (
+                            <div className="mb-2 space-y-2">
+                              {/* Galerie d'images et vidéos */}
+                              {media.length > 0 && (
+                                <div
+                                  className={`grid gap-1 rounded-lg overflow-hidden ${
+                                    media.length === 1
+                                      ? "grid-cols-1"
+                                      : media.length === 2
+                                      ? "grid-cols-2"
+                                      : media.length === 3
+                                      ? "grid-cols-2 grid-rows-2"
+                                      : "grid-cols-2 grid-rows-2"
+                                  }`}
+                                  style={{
+                                    maxWidth:
+                                      media.length === 1 ? "250px" : "280px",
+                                    width: "100%",
+                                  }}
+                                >
+                                  {media.slice(0, 4).map((attachment, idx) => {
+                                    const isFirstInThree =
+                                      media.length === 3 && idx === 0;
+                                    return (
+                                      <div
+                                        key={attachment.id}
+                                        className={`relative cursor-pointer group ${
+                                          isFirstInThree ? "row-span-2" : ""
+                                        }`}
+                                        style={{
+                                          aspectRatio: isFirstInThree
+                                            ? "1"
+                                            : "1",
+                                        }}
+                                        onClick={() =>
+                                          setSelectedImage({
+                                            src:
+                                              attachment.preview ||
+                                              attachment.url ||
+                                              "",
+                                            index: idx,
+                                            allMedia: mediaUrls,
+                                          })
+                                        }
+                                      >
+                                        {attachment.mediaType === "image" ? (
+                                          <img
                                             src={
                                               attachment.preview ||
                                               attachment.url
                                             }
+                                            alt={
+                                              attachment.file?.name || "Image"
+                                            }
                                             className="w-full h-full object-cover rounded"
                                           />
-                                          <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded">
-                                            <div className="bg-black/50 rounded-full p-3">
-                                              <svg
-                                                className="w-8 h-8 text-white"
-                                                fill="currentColor"
-                                                viewBox="0 0 24 24"
-                                              >
-                                                <path d="M8 5v14l11-7z" />
-                                              </svg>
+                                        ) : (
+                                          <>
+                                            <video
+                                              src={
+                                                attachment.preview ||
+                                                attachment.url
+                                              }
+                                              className="w-full h-full object-cover rounded"
+                                            />
+                                            <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded">
+                                              <div className="bg-black/50 rounded-full p-3">
+                                                <svg
+                                                  className="w-8 h-8 text-white"
+                                                  fill="currentColor"
+                                                  viewBox="0 0 24 24"
+                                                >
+                                                  <path d="M8 5v14l11-7z" />
+                                                </svg>
+                                              </div>
                                             </div>
+                                          </>
+                                        )}
+                                        {media.length > 4 && idx === 3 && (
+                                          <div
+                                            className="absolute inset-0 bg-black/60 flex items-center justify-center rounded cursor-pointer"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setSelectedImage({
+                                                src: mediaUrls[4].src,
+                                                index: 4,
+                                                allMedia: mediaUrls,
+                                              });
+                                            }}
+                                          >
+                                            <span className="text-white font-semibold text-2xl">
+                                              +{media.length - 4}
+                                            </span>
                                           </div>
-                                        </>
-                                      )}
-                                      {media.length > 4 && idx === 3 && (
-                                        <div
-                                          className="absolute inset-0 bg-black/60 flex items-center justify-center rounded cursor-pointer"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedImage({
-                                              src: mediaUrls[4].src,
-                                              index: 4,
-                                              allMedia: mediaUrls,
-                                            });
-                                          }}
-                                        >
-                                          <span className="text-white font-semibold text-2xl">
-                                            +{media.length - 4}
-                                          </span>
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
 
-                            {/* Documents */}
-                            {documents.map((attachment) => (
-                              <div
-                                key={attachment.id}
-                                className="flex items-center gap-2 p-2 bg-background/50 rounded"
-                              >
-                                <FileText className="h-5 w-5" />
-                                <span className="text-xs truncate">
-                                  {attachment.file?.name || "Document"}
-                                </span>
-                              </div>
-                            ))}
-
-                            {/* Messages vocaux */}
-                            {msg.attachments
-                              ?.filter((a) => a.type === "audio")
-                              .map((attachment) => (
-                                <VoiceMessagePlayer
+                              {/* Documents */}
+                              {documents.map((attachment) => (
+                                <div
                                   key={attachment.id}
-                                  attachment={attachment}
-                                  isSent={msg.sender === "user"}
-                                />
+                                  className="flex items-center gap-2 p-2 bg-background/50 rounded"
+                                >
+                                  <FileText className="h-5 w-5" />
+                                  <span className="text-xs truncate">
+                                    {attachment.file?.name || "Document"}
+                                  </span>
+                                </div>
                               ))}
-                          </div>
-                        );
-                      })()}
 
-                    {/* Texte du message avec formatage markdown */}
-                    {msg.text && (
-                      <>
-                        {msg.referal && (
-                          <LinkPreview
-                            isSent={msg.sender === "user"}
-                            data={msg.referal as LinkPreviewData}
+                              {/* Messages vocaux */}
+                              {msg.attachments
+                                ?.filter((a) => a.type === "audio")
+                                .map((attachment) => (
+                                  <VoiceMessagePlayer
+                                    key={attachment.id}
+                                    attachment={attachment}
+                                    isSent={msg.sender === "user"}
+                                  />
+                                ))}
+                            </div>
+                          );
+                        })()}
+
+                      {/* Texte du message avec formatage markdown */}
+                      {msg.text && (
+                        <>
+                          {msg.referal && (
+                            <LinkPreview
+                              isSent={msg.sender === "user"}
+                              data={msg.referal as LinkPreviewData}
+                            />
+                          )}
+                          <p
+                            className={`text-sm break-words ${
+                              msg.sender === "user"
+                                ? "text-white"
+                                : "text-foreground"
+                            }`}
+                            dangerouslySetInnerHTML={{
+                              __html: parseMarkdown(msg.text),
+                            }}
                           />
-                        )}
-                        <p
-                          className={`text-sm break-words ${
-                            msg.sender === "user"
-                              ? "text-white"
-                              : "text-foreground"
-                          }`}
-                          dangerouslySetInnerHTML={{
-                            __html: parseMarkdown(msg.text),
-                          }}
-                        />
-                      </>
-                    )}
-
-                    <div
-                      className={`flex items-center ${
-                        msg.sender === "user"
-                          ? "justify-between"
-                          : "justify-end"
-                      } gap-2 mt-1`}
-                    >
-                      {msg.sender === "user" && (
-                        <span
-                          className={`text-xs font-medium flex items-center text-white/80
-                          }`}
-                        >
-                          {msg.userName && (
-                            <UserCircle className="h-3 w-3 mr-1" />
-                          )}{" "}
-                          {msg.userName ? msg.userName : "🤖 Assistant"}
-                        </span>
+                        </>
                       )}
-                      <div className="flex items-center gap-1">
-                        <span
-                          className={`text-xs ${
-                            msg.sender === "user"
-                              ? "text-white/70"
-                              : "text-muted-foreground"
-                          }`}
-                        >
-                          {msg.timestamp}
-                        </span>
+
+                      <div
+                        className={`flex items-center ${
+                          msg.sender === "user"
+                            ? "justify-between"
+                            : "justify-end"
+                        } gap-2 mt-1`}
+                      >
                         {msg.sender === "user" && (
-                          <span className="text-xs ml-1">
-                            {msg.status === "sending" && (
-                              <span className="text-white/70 animate-pulse">
-                                ⏱
-                              </span>
-                            )}
-                            {msg.status === "sent" && (
-                              <Check className="h-3 w-3 text-white/70" />
-                            )}
-                            {msg.status === "delivered" && (
-                              <CheckCheck className="h-3 w-3 text-white/70" />
-                            )}
-                            {msg.status === "read" && (
-                              <CheckCheck className="h-3 w-3 text-blue-300" />
-                            )}
+                          <span
+                            className={`text-xs font-medium flex items-center text-white/80
+                          }`}
+                          >
+                            {msg.userName && (
+                              <UserCircle className="h-3 w-3 mr-1" />
+                            )}{" "}
+                            {msg.userName ? msg.userName : "🤖 Assistant"}
                           </span>
                         )}
+                        <div className="flex items-center gap-1">
+                          <span
+                            className={`text-xs ${
+                              msg.sender === "user"
+                                ? "text-white/70"
+                                : "text-muted-foreground"
+                            }`}
+                          >
+                            {msg.timestamp}
+                          </span>
+                          {msg.sender === "user" && (
+                            <span className="text-xs ml-1">
+                              {msg.status === "sending" && (
+                                <span className="text-white/70 animate-pulse">
+                                  ⏱
+                                </span>
+                              )}
+                              {msg.status === "sent" && (
+                                <Check className="h-3 w-3 text-white/70" />
+                              )}
+                              {msg.status === "delivered" && (
+                                <CheckCheck className="h-3 w-3 text-white/70" />
+                              )}
+                              {msg.status === "read" && (
+                                <CheckCheck className="h-3 w-3 text-blue-300" />
+                              )}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Bouton pour créer/voir la commande si le message est un récapitulatif */}
-                    {msg.sender === "user" && isOrderSummary(msg.text) && (
-                      <div className="mt-2">
-                        {msg.orderId || messageOrders.get(msg.id) ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full bg-primary "
-                            onClick={() => {
-                              const orderId =
-                                msg.orderId || messageOrders.get(msg.id);
-                              if (orderId) {
-                                handleViewOrder(orderId);
-                              }
-                            }}
-                          >
-                            <Eye className="h-4 w-4 mr-2" />
-                            Voir la commande
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full bg-primary "
-                            onClick={() => handleCreateOrderClick(msg, true)}
-                          >
-                            <ShoppingCart className="h-4 w-4 mr-2" />
-                            Créer une commande
-                          </Button>
-                        )}
-                      </div>
-                    )}
+                      {/* Bouton pour créer/voir la commande si le message est un récapitulatif */}
+                      {msg.sender === "user" && isOrderSummary(msg.text) && (
+                        <div className="mt-2">
+                          {msg.orderId || messageOrders.get(msg.id) ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-full bg-primary "
+                              onClick={() => {
+                                const orderId =
+                                  msg.orderId || messageOrders.get(msg.id);
+                                if (orderId) {
+                                  handleViewOrder(orderId);
+                                }
+                              }}
+                            >
+                              <Eye className="h-4 w-4 mr-2" />
+                              Voir la commande
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-full bg-primary "
+                              onClick={() => handleCreateOrderClick(msg, true)}
+                            >
+                              <ShoppingCart className="h-4 w-4 mr-2" />
+                              Créer une commande
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </SwipeableMessage>
               </div>
             );
           })}
@@ -2597,6 +2942,104 @@ const ChatWindow = ({
 
       {/* Message Input */}
       <div className="bg-background border-t border-border">
+        {/* Barre de réponse à un message */}
+        {replyToMessage && (
+          <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">
+            {/* Barre colorée latérale */}
+            <div
+              className={`w-1 self-stretch rounded-full ${
+                replyToMessage.sender === "user" ? "bg-primary" : "bg-green-500"
+              }`}
+            />
+
+            {/* Aperçu du média si présent */}
+            {replyToMessage.attachments &&
+              replyToMessage.attachments.length > 0 && (
+                <div className="flex-shrink-0">
+                  {replyToMessage.attachments[0].type === "image" && (
+                    <div className="w-10 h-10 rounded overflow-hidden bg-muted">
+                      <img
+                        src={
+                          replyToMessage.attachments[0].preview ||
+                          replyToMessage.attachments[0].url
+                        }
+                        alt="Aperçu"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  {replyToMessage.attachments[0].type === "video" && (
+                    <div className="w-10 h-10 rounded overflow-hidden bg-muted flex items-center justify-center">
+                      <Play className="h-5 w-5 text-muted-foreground" />
+                    </div>
+                  )}
+                  {replyToMessage.attachments[0].type === "audio" && (
+                    <div className="w-10 h-10 rounded overflow-hidden bg-muted flex items-center justify-center">
+                      <Mic className="h-5 w-5 text-muted-foreground" />
+                    </div>
+                  )}
+                  {replyToMessage.attachments[0].type === "document" && (
+                    <div className="w-10 h-10 rounded overflow-hidden bg-muted flex items-center justify-center">
+                      <FileText className="h-5 w-5 text-muted-foreground" />
+                    </div>
+                  )}
+                </div>
+              )}
+
+            <div className="flex-1 min-w-0">
+              <div
+                className={`text-xs font-medium ${
+                  replyToMessage.sender === "user"
+                    ? "text-primary"
+                    : "text-green-500"
+                }`}
+              >
+                {replyToMessage.sender === "user"
+                  ? "Vous"
+                  : conversation?.name || "Contact"}
+              </div>
+              <div className="text-xs text-muted-foreground truncate flex items-center gap-1">
+                {replyToMessage.attachments &&
+                  replyToMessage.attachments.length > 0 && (
+                    <>
+                      {replyToMessage.attachments[0].type === "image" && (
+                        <Camera className="h-3 w-3" />
+                      )}
+                      {replyToMessage.attachments[0].type === "video" && (
+                        <Play className="h-3 w-3" />
+                      )}
+                      {replyToMessage.attachments[0].type === "audio" && (
+                        <Mic className="h-3 w-3" />
+                      )}
+                      {replyToMessage.attachments[0].type === "document" && (
+                        <FileText className="h-3 w-3" />
+                      )}
+                    </>
+                  )}
+                {replyToMessage.text ||
+                  (replyToMessage.attachments?.[0]?.type === "image"
+                    ? "Photo"
+                    : replyToMessage.attachments?.[0]?.type === "video"
+                    ? "Vidéo"
+                    : replyToMessage.attachments?.[0]?.type === "audio"
+                    ? "Message vocal"
+                    : replyToMessage.attachments?.[0]?.type === "document"
+                    ? "Document"
+                    : "Média")}
+              </div>
+            </div>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 flex-shrink-0 hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => setReplyToMessage(null)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+
         {/* Interface d'enregistrement vocal */}
         {isRecording && (
           <div className="p-2 border-b border-border bg-background">
@@ -2762,7 +3205,17 @@ const ChatWindow = ({
           </Popover>
 
           {/* Menu de pièces jointes */}
-          <Popover
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground flex-shrink-0"
+            onClick={() => {
+              fileInputRef.current?.click();
+            }}
+          >
+            <Paperclip className="h-5 w-5" />
+          </Button>
+          {/* <Popover
             open={isAttachmentMenuOpen}
             onOpenChange={setIsAttachmentMenuOpen}
           >
@@ -2771,6 +3224,9 @@ const ChatWindow = ({
                 variant="ghost"
                 size="icon"
                 className="text-muted-foreground flex-shrink-0"
+                onClick={() => {
+                  fileInputRef.current?.click();
+                }}
               >
                 <Paperclip className="h-5 w-5" />
               </Button>
@@ -2825,7 +3281,7 @@ const ChatWindow = ({
                 </button>
               </div>
             </PopoverContent>
-          </Popover>
+          </Popover> */}
 
           {/* Inputs file cachés */}
           <input
@@ -2972,7 +3428,10 @@ const ChatWindow = ({
 
       {/* Dialog pour créer/modifier une commande */}
       <Dialog open={orderDialogOpen} onOpenChange={setOrderDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent
+          className="max-w-2xl max-h-[90vh] overflow-y-auto"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>
               {currentOrder ? "Modifier la commande" : "Créer une commande"}
@@ -3002,11 +3461,10 @@ const ChatWindow = ({
             </div>
             <div className="space-y-2">
               <Label>Adresse de livraison</Label>
-              <Textarea
+              <Input
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
                 placeholder="Adresse de livraison"
-                rows={1}
               />
             </div>
             <div className="flex  items-center gap-2">
@@ -3144,18 +3602,15 @@ const ChatWindow = ({
               )}
             </div>
 
-            
             <div className="space-y-2">
-                <Label>Note complementaire</Label>
-                <Input
-                  type="text"
-                  value={orderNote}
-                  onChange={(e) =>
-                    setOrderNote(e.target.value)
-                  }
-                  placeholder="Ex: Urgent..."
-                />
-              </div>
+              <Label>Note complementaire</Label>
+              <Input
+                type="text"
+                value={orderNote}
+                onChange={(e) => setOrderNote(e.target.value)}
+                placeholder="Ex: Urgent..."
+              />
+            </div>
 
             {/* Total */}
             <div className="border-t pt-4 space-y-2">

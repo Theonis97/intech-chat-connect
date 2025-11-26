@@ -40,3 +40,9 @@
 .read-the-docs {
   color: #888;
 }
+
+.position-fixed{
+  position: fixed;
+  left: 0;
+  right: 0;
+}

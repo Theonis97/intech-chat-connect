@@ -1,17 +1,96 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Intech Chat</title>
     <meta name="author" content="IntechGabon" />
-
+    <meta name="description" content="Application de messagerie moderne pour gérer vos conversations WhatsApp en temps réel." />
+    
+    <!-- Open Graph / Facebook -->
     <meta property="og:title" content="Intech Chat" />
     <meta property="og:type" content="website" />
+    <meta property="og:description" content="Application de messagerie moderne pour gérer vos conversations WhatsApp en temps réel." />
+    <meta property="og:image" content="/icon.png" />
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Intech Chat" />
+    <meta name="twitter:description" content="Application de messagerie moderne pour gérer vos conversations WhatsApp en temps réel." />
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#25D366" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="Intech Chat" />
+    
+    <!-- iOS Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Intech Chat" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icon.png" />
+    <link rel="apple-touch-icon" sizes="167x167" href="/icon.png" />
+    
+    <!-- Favicons -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon.png" />
+    <link rel="icon" href="/favicon.ico" />
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="/manifest.json" />
+    
+    <!-- Splash screens pour iOS -->
+    <link rel="apple-touch-startup-image" href="/bg.png" />
+    
+    <!-- Preconnect pour les performances -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   </head>
 
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    
+    <!-- Enregistrement du Service Worker -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js', { scope: '/' })
+            .then((registration) => {
+              console.log('✅ Service Worker enregistré avec succès:', registration.scope);
+              
+              // Vérifier les mises à jour du SW
+              registration.addEventListener('updatefound', () => {
+                const newWorker = registration.installing;
+                if (newWorker) {
+                  newWorker.addEventListener('statechange', () => {
+                    if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                      // Nouvelle version disponible
+                      console.log('🔄 Nouvelle version disponible!');
+                      if (window.confirm('Une nouvelle version est disponible. Voulez-vous mettre à jour?')) {
+                        newWorker.postMessage({ type: 'SKIP_WAITING' });
+                        window.location.reload();
+                      }
+                    }
+                  });
+                }
+              });
+            })
+            .catch((error) => {
+              console.error('❌ Erreur d\'enregistrement du Service Worker:', error);
+            });
+            
+          // Recharger la page quand le SW prend le contrôle
+          let refreshing = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!refreshing) {
+              refreshing = true;
+              window.location.reload();
+            }
+          });
+        });
+      }
+    </script>
   </body>
 </html>

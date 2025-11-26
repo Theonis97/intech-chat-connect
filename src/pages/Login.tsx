@@ -4,15 +4,32 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { MessageCircle, Loader2 } from "lucide-react";
+import { MessageCircle, Loader2, Download } from "lucide-react";
 import { authService } from "@/services/api";
+import { usePWA } from "@/hooks/usePWA";
 
 const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoading1, setIsLoading1] = useState(true);
+
+  const [isInstalling, setIsInstalling] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { canInstall, installApp } = usePWA();
+
+  const handleInstall = async () => {
+    setIsInstalling(true);
+    const success = await installApp();
+    setIsInstalling(false);
+    if (success) {
+      toast({
+        title: "Installation réussie",
+        description: "L'application a été installée sur votre appareil",
+      });
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,10 +69,17 @@ const Login = () => {
       setIsLoading(false);
     }
   };
+  const checkLogin = async () => {
+    const isLogin = await authService.isAuthenticated();
+    if (isLogin) navigate("/chat");
+    setIsLoading1(false);
+  };
 
   useEffect(() => {
-    if (authService.isAuthenticated()) navigate("/chat");
+    checkLogin();
   }, []);
+
+  if (isLoading1) return <Loader2 className="mr-2 h-4 w-4 animate-spin" />;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-chat-bg">
@@ -110,6 +134,34 @@ const Login = () => {
             )}
           </Button>
         </form>
+
+        {/* Bouton d'installation PWA */}
+        {canInstall && (
+          <div className="mt-6 pt-6 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full gap-2"
+              onClick={handleInstall}
+              disabled={isInstalling}
+            >
+              {isInstalling ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Installation...
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  Installer l'application
+                </>
+              )}
+            </Button>
+            <p className="text-xs text-muted-foreground text-center mt-2">
+              Installez l'app pour un accès rapide depuis votre écran d'accueil
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

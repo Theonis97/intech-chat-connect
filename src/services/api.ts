@@ -70,7 +70,6 @@ export interface CreateOrderRequest {
   clientPhone?: string;
   clientName?: string;
   orderNote?: string;
-
 }
 
 export interface UpdateOrderRequest {
@@ -89,7 +88,6 @@ export interface UpdateOrderRequest {
   clientName?: string;
   status?: string;
   orderNote?: string;
-
 }
 
 export interface User {
@@ -211,9 +209,19 @@ export interface CreateMessageRequest {
   sender: "user" | "contact"; // Expéditeur du message
   token?: string; // Token du compte WhatsApp pour accéder au média
   mimeType?: string; // Type MIME du média
+  replyTo?: unknown;
 }
 
 export interface Message {
+  replyTo: {
+    id: string;
+    text: string;
+    sender: "user" | "contact";
+    messageId: string;
+    type?: string;
+    mediaUrl?: string;
+  };
+  messageId: string;
   referal?: unknown;
   _id: string;
   conversation: string;
@@ -282,7 +290,7 @@ apiClient.interceptors.response.use(
     if (error.response) {
       // Erreur avec réponse du serveur
       const errorData = error.response.data as { message?: string } | string;
-      const errorMessage = 
+      const errorMessage =
         typeof errorData === "object" && errorData?.message
           ? errorData.message
           : error.message || `Erreur ${error.response.status}`;
@@ -327,8 +335,10 @@ export const authService = {
     if (data.token) {
       localStorage.setItem("intechChatToken", data.token);
       localStorage.setItem("intechChatUser", JSON.stringify(data.user));
-      localStorage.setItem("activeWhatsAppAccount", data.user?.accounts?.[0]?._id || "");
-
+      localStorage.setItem(
+        "activeWhatsAppAccount",
+        data.user?.accounts?.[0]?._id || ""
+      );
     }
 
     return data;
@@ -499,7 +509,6 @@ export const conversationService = {
     formData.append("account", data.account);
     formData.append("status", "open");
 
-
     // Ajouter les autres champs optionnels
     Object.keys(data).forEach((key) => {
       if (key !== "contact" && key !== "account" && data[key] !== undefined) {
@@ -520,10 +529,15 @@ export const conversationService = {
    */
   async updateConversation(
     conversationId: string,
-    data: { unreadCount?: number; status?: string; tags?: string; [key: string]: string | number | undefined }
+    data: {
+      unreadCount?: number;
+      status?: string;
+      tags?: string;
+      [key: string]: string | number | undefined;
+    }
   ): Promise<Conversation> {
     const formData = new FormData();
-    
+
     // Ajouter tous les champs à mettre à jour
     Object.keys(data).forEach((key) => {
       const value = data[key];
@@ -552,18 +566,25 @@ export const facebookGraphService = {
     phoneId: string,
     token: string,
     to: string,
-    text: string
+    text: string,
+    replyId?: string
   ): Promise<FacebookGraphMessageResponse> {
+    const payload: Record<string, unknown> = {
+      messaging_product: "whatsapp",
+      to: to,
+      type: "text",
+      text: {
+        body: text,
+      },
+    };
+    if (replyId) {
+      payload.context = {
+        message_id: replyId,
+      };
+    }
     const response = await axios.post<FacebookGraphMessageResponse>(
       `https://graph.facebook.com/v24.0/${phoneId}/messages`,
-      {
-        messaging_product: "whatsapp",
-        to: to,
-        type: "text",
-        text: {
-          body: text,
-        },
-      },
+      payload,
       {
         headers: {
           Authorization: `Bearer ${token}`,
@@ -585,7 +606,7 @@ export const facebookGraphService = {
   ): Promise<{ id: string }> {
     const formData = new FormData();
     formData.append("messaging_product", "whatsapp");
-    
+
     // Déterminer le type de média pour l'API Graph
     let mediaType = "document";
     if (file.type.startsWith("image/")) {
@@ -595,7 +616,7 @@ export const facebookGraphService = {
     } else if (file.type.startsWith("audio/")) {
       mediaType = "audio";
     }
-    
+
     // Pour l'audio, s'assurer que le type MIME est accepté par WhatsApp Business API
     // Formats acceptés: audio/aac, audio/mp4, audio/mpeg, audio/amr, audio/ogg, audio/opus
     // Si le fichier est en webm, on doit le convertir côté backend
@@ -625,7 +646,8 @@ export const facebookGraphService = {
     to: string,
     mediaId: string,
     type: "image" | "video" | "document" | "audio",
-    caption?: string
+    caption?: string,
+    replyId?: string
   ): Promise<FacebookGraphMessageResponse> {
     const payload: Record<string, unknown> = {
       messaging_product: "whatsapp",
@@ -640,7 +662,13 @@ export const facebookGraphService = {
     } else if (type === "document") {
       payload.document = { id: mediaId, caption: caption };
     } else if (type === "audio") {
-      payload.audio = { id: mediaId };
+      payload.audio = { id: mediaId, voice: true };
+    }
+    
+    if (replyId) {
+      payload.context = {
+        message_id: replyId,
+      };
     }
 
     const response = await axios.post<FacebookGraphMessageResponse>(
@@ -664,15 +692,22 @@ export const facebookGraphService = {
   async getMediaInfo(
     mediaId: string,
     token: string
-  ): Promise<{ url: string; mime_type: string; file_size?: number; id: string }> {
-    const response = await axios.get<{ url: string; mime_type: string; file_size?: number; id: string }>(
-      `https://graph.facebook.com/v24.0/${mediaId}`,
-      {
-        params: {
-          access_token: token,
-        },
-      }
-    );
+  ): Promise<{
+    url: string;
+    mime_type: string;
+    file_size?: number;
+    id: string;
+  }> {
+    const response = await axios.get<{
+      url: string;
+      mime_type: string;
+      file_size?: number;
+      id: string;
+    }>(`https://graph.facebook.com/v24.0/${mediaId}`, {
+      params: {
+        access_token: token,
+      },
+    });
 
     return response.data;
   },
@@ -680,7 +715,7 @@ export const facebookGraphService = {
   /**
    * Télécharge un média via le backend pour éviter les erreurs CORS
    * Le backend télécharge le média depuis l'URL sécurisée et le renvoie
-   * 
+   *
    * Note: Le backend doit implémenter l'endpoint GET /api/message/media/:mediaId
    * qui :
    * 1. Récupère le token du compte WhatsApp actif de l'utilisateur
@@ -696,13 +731,14 @@ export const facebookGraphService = {
       // Utiliser notre API backend qui télécharge le média et le renvoie
       // Cela évite les problèmes CORS car le backend peut faire la requête
       const response = await apiClient.get(
-        `/api/message/media/?mediaId=${mediaId}&token=${token}`);
+        `/api/message/media/?mediaId=${mediaId}&token=${token}`
+      );
 
       // Le backend renvoie le buffer du fichier
       // Convertir le buffer (ArrayBuffer) en Blob
       const buffer = response.data?.data;
       const blob = new Blob([buffer]);
-      
+
       // Créer un blob URL pour l'affichage
       return URL.createObjectURL(blob);
     } catch (error) {
@@ -718,13 +754,18 @@ export const facebookGraphService = {
         });
 
         if (!fetchResponse.ok) {
-          throw new Error(`Erreur lors du téléchargement du média: ${fetchResponse.statusText}`);
+          throw new Error(
+            `Erreur lors du téléchargement du média: ${fetchResponse.statusText}`
+          );
         }
 
         const blob = await fetchResponse.blob();
         return URL.createObjectURL(blob);
       } catch (fallbackError) {
-        console.error("Erreur lors du téléchargement direct (fallback):", fallbackError);
+        console.error(
+          "Erreur lors du téléchargement direct (fallback):",
+          fallbackError
+        );
         throw error; // Relancer l'erreur originale
       }
     }
@@ -749,12 +790,9 @@ export const messageService = {
       limit,
     };
 
-    const response = await apiClient.get<MessagesResponse>(
-      "/api/message/",
-      {
-        params,
-      }
-    );
+    const response = await apiClient.get<MessagesResponse>("/api/message/", {
+      params,
+    });
 
     return response.data;
   },
@@ -786,6 +824,9 @@ export const messageService = {
     if (data.mimeType) {
       formData.append("mimeType", data.mimeType);
     }
+    if (data.replyTo) {
+      formData.append("replyTo", JSON.stringify(data.replyTo));
+    }
 
     const response = await apiClient.post<{ data: Message }>(
       "/api/message/",
@@ -805,14 +846,11 @@ export const productService = {
    */
   async getProducts(shopIds: string[]): Promise<{ data: Product[] }> {
     const shopIdsParam = shopIds.join(",");
-    const response = await apiClient.get<{ data: Product[] }>(
-      "/api/product/",
-      {
-        params: {
-          shops: shopIdsParam,
-        },
-      }
-    );
+    const response = await apiClient.get<{ data: Product[] }>("/api/product/", {
+      params: {
+        shops: shopIdsParam,
+      },
+    });
     return response.data;
   },
 };
@@ -827,10 +865,10 @@ export const orderService = {
   async createOrder(data: CreateOrderRequest): Promise<{ data: Order }> {
     const formData = new FormData();
     formData.append("conversation", data.conversation);
-    formData.append("message", data.message);
+    if (data.message) formData.append("message", data.message);
     formData.append("account", data.account);
     formData.append("total", String(data.total));
-    
+
     if (data.deliveryAddress) {
       formData.append("deliveryAddress", data.deliveryAddress);
     }
@@ -852,14 +890,14 @@ export const orderService = {
     if (data.clientName) {
       formData.append("clientName", data.clientName);
     }
-    
+
     // Ajouter les items
     data.items.forEach((item, index) => {
       formData.append(`items[${index}][product]`, item.product);
       formData.append(`items[${index}][quantity]`, String(item.quantity));
       formData.append(`items[${index}][price]`, String(item.price));
     });
-    
+
     // Ajouter les informations des produits formatées en tableau stringifié
     if (data.productsInfo) {
       formData.append("productsInfo", data.productsInfo);
@@ -880,7 +918,7 @@ export const orderService = {
     data: UpdateOrderRequest
   ): Promise<{ data: Order }> {
     const formData = new FormData();
-    
+
     if (data.items) {
       data.items.forEach((item, index) => {
         formData.append(`items[${index}][product]`, item.product);
@@ -945,7 +983,12 @@ export const orderService = {
     q?: string;
     page?: number;
     limit?: number;
-  }): Promise<{ data: Order[]; total: number; page: number; totalPages: number }> {
+  }): Promise<{
+    data: Order[];
+    total: number;
+    page: number;
+    totalPages: number;
+  }> {
     const queryParams = new URLSearchParams();
     queryParams.append("account", params.account);
     if (params.deliveryDate) {
@@ -960,12 +1003,12 @@ export const orderService = {
     if (params.limit !== undefined) {
       queryParams.append("limit", String(params.limit));
     }
-    
-    const response = await apiClient.get<{ 
-      data: Order[]; 
-      total: number; 
-      page: number; 
-      totalPages: number 
+
+    const response = await apiClient.get<{
+      data: Order[];
+      total: number;
+      page: number;
+      totalPages: number;
     }>(`/api/order/?${queryParams.toString()}`);
     return response.data;
   },
@@ -988,9 +1031,15 @@ export const tagService = {
   /**
    * Crée une nouvelle étiquette
    */
-  async createTag(data: { account: string; name: string; color: string }): Promise<{ data: Tag }> {
-  
-    const response = await apiClient.post<{ data: Tag }>(`/api/etiquette/`, data);
+  async createTag(data: {
+    account: string;
+    name: string;
+    color: string;
+  }): Promise<{ data: Tag }> {
+    const response = await apiClient.post<{ data: Tag }>(
+      `/api/etiquette/`,
+      data
+    );
     return response.data;
   },
 };
@@ -1002,15 +1051,11 @@ export const socketService = {
   /**
    * Initialise la connexion socket
    */
-  async initSocket(
-  ): Promise<unknown> {
- 
+  async initSocket(): Promise<unknown> {
     const response = await apiClient.get<unknown>("/api/socket/");
 
     return response.data;
   },
-
-  
 };
 
 /**
@@ -1032,7 +1077,9 @@ export const api = {
     data?: unknown,
     config?: AxiosRequestConfig
   ): Promise<T> => {
-    return apiClient.post<T>(endpoint, data, config).then((response) => response.data);
+    return apiClient
+      .post<T>(endpoint, data, config)
+      .then((response) => response.data);
   },
 
   /**
@@ -1043,7 +1090,9 @@ export const api = {
     data?: unknown,
     config?: AxiosRequestConfig
   ): Promise<T> => {
-    return apiClient.put<T>(endpoint, data, config).then((response) => response.data);
+    return apiClient
+      .put<T>(endpoint, data, config)
+      .then((response) => response.data);
   },
 
   /**
@@ -1054,14 +1103,18 @@ export const api = {
     data?: unknown,
     config?: AxiosRequestConfig
   ): Promise<T> => {
-    return apiClient.patch<T>(endpoint, data, config).then((response) => response.data);
+    return apiClient
+      .patch<T>(endpoint, data, config)
+      .then((response) => response.data);
   },
 
   /**
    * DELETE request
    */
   delete: <T>(endpoint: string, config?: AxiosRequestConfig): Promise<T> => {
-    return apiClient.delete<T>(endpoint, config).then((response) => response.data);
+    return apiClient
+      .delete<T>(endpoint, config)
+      .then((response) => response.data);
   },
 };
 
@@ -1075,4 +1128,3 @@ export { apiCall };
  * Export de l'instance axios pour les cas avancés
  */
 export { apiClient };
-

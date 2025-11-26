@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatWindow from "@/components/chat/ChatWindow";
+import { InstallBanner, OfflineIndicator, IOSInstallDialog } from "@/components/pwa/InstallPWA";
 import {
   authService,
   conversationService,
@@ -906,6 +907,11 @@ const Chat = () => {
           onNewConversationFromSocket={handleNewConversationFromSocket}
         />
       )}
+      
+      {/* Composants PWA */}
+      <OfflineIndicator />
+      <InstallBanner />
+      <IOSInstallDialog />
     </div>
   );
 };
