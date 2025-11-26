@@ -2354,7 +2354,7 @@ const ChatWindow = ({
       } flex flex-col bg-chat-bg`}
     >
       {/* Chat Header */}
-      <div className={`bg-chat-header p-3 flex items-center gap-3`} style={isMobile?{position: "fixed",left:0, right:0, zIndex:9999 }:{}}>
+      <div className={`bg-chat-header p-3 flex items-center gap-3`} style={isMobile?{position: "fixed",left:0, right:0, zIndex:1 }:{}}>
         {/* Bouton retour sur mobile */}
         {isMobile && onBack && (
           <Button
@@ -2959,7 +2959,7 @@ const ChatWindow = ({
       </div>
 
       {/* Message Input */}
-      <div className="bg-background border-t border-border" style={isMobile?{position: "fixed",left:0, right:0, bottom:0, zIndex:9999 }:{}}>
+      <div className="bg-background border-t border-border" style={isMobile?{position: "fixed",left:0, right:0, bottom:0, zIndex:1 }:{}}>
         {/* Barre de réponse à un message */}
         {replyToMessage && (
           <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">
