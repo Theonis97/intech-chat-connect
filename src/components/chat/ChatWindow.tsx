@@ -926,6 +926,24 @@ const ChatWindow = ({
     }
   }, []);
 
+  useEffect(() => {
+    const handleBack = (event) => {
+      event.preventDefault();
+      console.log("Bouton retour détecté");
+      if (onBack) onBack(); // ta fonction ici
+    };
+
+    // Ajoute une entrée factice dans l'historique
+    history.pushState(null, "", location.href);
+
+    // Intercepte le retour
+    window.addEventListener("popstate", handleBack);
+
+    return () => {
+      window.removeEventListener("popstate", handleBack);
+    };
+  }, []);
+
   const getProducts = async () => {
     // Charger les produits
     const account = getActiveAccount();
@@ -2336,7 +2354,7 @@ const ChatWindow = ({
       } flex flex-col bg-chat-bg`}
     >
       {/* Chat Header */}
-      <div className={`bg-chat-header p-3 flex items-center gap-3`}>
+      <div className={`bg-chat-header p-3 flex items-center gap-3`} style={isMobile?{position: "fixed",left:0, right:0, zIndex:9999 }:{}}>
         {/* Bouton retour sur mobile */}
         {isMobile && onBack && (
           <Button
@@ -2481,7 +2499,7 @@ const ChatWindow = ({
       {/* Messages Area */}
       <div
         ref={messagesContainerRef}
-        className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-1"
+        className={`${isMobile?"pt-20 pb-20":""} flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-1`}
         onScroll={handleScroll}
       >
         {/* Indicateur de chargement initial */}
@@ -2941,7 +2959,7 @@ const ChatWindow = ({
       </div>
 
       {/* Message Input */}
-      <div className="bg-background border-t border-border">
+      <div className="bg-background border-t border-border" style={isMobile?{position: "fixed",left:0, right:0, bottom:0, zIndex:9999 }:{}}>
         {/* Barre de réponse à un message */}
         {replyToMessage && (
           <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">

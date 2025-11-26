@@ -662,9 +662,9 @@ export const facebookGraphService = {
     } else if (type === "document") {
       payload.document = { id: mediaId, caption: caption };
     } else if (type === "audio") {
-      payload.audio = { id: mediaId, voice: true };
+      payload.audio = { id: mediaId };
     }
-    
+
     if (replyId) {
       payload.context = {
         message_id: replyId,
