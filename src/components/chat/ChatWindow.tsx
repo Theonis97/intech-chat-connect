@@ -3277,36 +3277,6 @@ const ChatWindow = ({
                         </>
                       )}
 
-                      {msg.code && (
-                        <div
-                          className={`mt-2 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm font-semibold ${
-                            msg.sender === "user"
-                              ? "bg-white/10 border-white/20 text-white"
-                              : "bg-emerald-50 border-emerald-100 text-emerald-900"
-                          }`}
-                        >
-                          <span className="uppercase tracking-wide">
-                            Code : {msg.code}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCopyCode(String(msg.code));
-                            }}
-                            className={`flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors ${
-                              msg.sender === "user"
-                                ? "bg-white/20 text-white hover:bg-white/30"
-                                : "bg-white text-emerald-700 hover:bg-emerald-100"
-                            }`}
-                            title="Copier le code"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                            Copier
-                          </button>
-                        </div>
-                      )}
-
                       <div
                         className={`flex items-center ${
                           msg.sender === "user"
@@ -3356,6 +3326,35 @@ const ChatWindow = ({
                         </div>
                       </div>
 
+                      {msg.code && (
+                        <div
+                          className={`mt-2 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm font-semibold ${
+                            msg.sender === "user"
+                              ? "bg-white/10 border-white/20 text-white"
+                              : "bg-emerald-50 border-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          <span className="uppercase tracking-wide">
+                            Code : {msg.code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCopyCode(String(msg.code));
+                            }}
+                            className={`flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors ${
+                              msg.sender === "user"
+                                ? "bg-white/20 text-white hover:bg-white/30"
+                                : "bg-white text-emerald-700 hover:bg-emerald-100"
+                            }`}
+                            title="Copier le code"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Copier
+                          </button>
+                        </div>
+                      )}
                       {/* Bouton pour créer/voir la commande si le message est un récapitulatif */}
                       {msg.sender === "user" && isOrderSummary(msg.text) && (
                         <div className="mt-2">
