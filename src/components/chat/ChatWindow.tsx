@@ -1341,8 +1341,9 @@ const ChatWindow = ({
     return authService.getUser();
   };
 
-  const handleSend = async () => {
-    if (!conversation || (!message.trim() && attachments.length === 0)) {
+  const handleSend = async (msg="") => {
+    const usemessage = msg||message
+    if (!conversation || (!usemessage.trim() && attachments.length === 0)) {
       return;
     }
 
@@ -1357,7 +1358,7 @@ const ChatWindow = ({
       return;
     }
 
-    const messageText = message.trim();
+    const messageText = usemessage.trim();
     const messageId = Date.now().toString();
     const timestamp = new Date().toLocaleTimeString("fr-FR", {
       hour: "2-digit",
@@ -2199,7 +2200,7 @@ const ChatWindow = ({
       };
 
       const response = await orderService.createOrder(orderData);
-
+      if(!selectedMessageForOrder) sendOrderToClient(orderData)
       // Mettre à jour le message avec l'ID de la commande
       setMessages((prev) =>
         prev.map((msg) =>
@@ -2218,7 +2219,7 @@ const ChatWindow = ({
 
       toast({
         title: "Succès",
-        description: "Commande créée avec succès",
+        description: "Commande créée et envoyée au client avec succès",
       });
 
       // Notifier la création de la commande pour incrémenter le compteur
@@ -2241,6 +2242,62 @@ const ChatWindow = ({
       setIsCreatingOrder(false);
     }
   };
+
+    // Fonction pour envoyé la commande créer au client
+    const sendOrderToClient = async (order: CreateOrderRequest,) => {
+  
+      const lines: string[] = [];
+  
+      // Ligne 1: Adresse
+      if (order.deliveryAddress) {
+        lines.push(order.deliveryAddress);
+      }
+  
+      // Ligne 2: Produits et quantité (format: 2 Duo + 3 Autre)
+      if (order.productsInfo) {
+        try {
+          const products = JSON.parse(order.productsInfo) as Array<{
+            productId: string;
+            productName: string;
+            quantity: number;
+            price: number;
+            total: number;
+          }>;
+  
+          if (products && products.length > 0) {
+            const productsLine = products
+              .map((p) => `${p.quantity} ${p.productName}`)
+              .join(" + ");
+            lines.push(productsLine);
+          }
+        } catch (error) {
+          console.error("Erreur lors du parsing des produits:", error);
+        }
+      }
+  
+      // Ligne 3: Montant total
+      lines.push(order.total+"F");
+  
+      // Ligne 4: Numéros de téléphone
+      const phones: string[] = [];
+      if (order.clientPhone) {
+        phones.push(order.clientPhone);
+      }
+      if (order.secondPhone) {
+        phones.push(order.secondPhone);
+      }
+      if (phones.length > 0) {
+        lines.push(phones.join(" / "));
+      }
+  
+      // Ligne 5: Note (si elle existe)
+      if (order.orderNote) {
+        lines.push(order.orderNote);
+      }
+  
+      const textToCopy = lines.join("\n");
+      handleSend(textToCopy)
+    };
 
   // Fonction pour mettre à jour une commande
   const handleUpdateOrder = async () => {
@@ -3335,7 +3392,7 @@ const ChatWindow = ({
 
           {message.trim() || attachments.length > 0 ? (
             <Button
-              onClick={handleSend}
+              onClick={()=>handleSend()}
               size="icon"
               className="bg-primary hover:bg-primary/90 rounded-full flex-shrink-0 h-11 w-11"
             >

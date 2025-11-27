@@ -486,8 +486,8 @@ const Chat = () => {
   }, [navigate, loadConversations, loadTags, selectedConversation]);
 
   useEffect(()=>{
-    if (!selectedConversation&& !isMobile&& conversations.length)
-      setSelectedConversation(conversations[0].id);
+    if (!selectedConversation&& (!isMobile || (isMobile && localStorage.getItem("convId")))&& conversations.length)
+      setSelectedConversation(localStorage.getItem("convId")||conversations[0].id);
   },[isMobile, conversations])
 
   // Recherche avec debounce
@@ -721,6 +721,7 @@ const Chat = () => {
   );
 
   const handleDeleteConversation = (conversationId: string) => {
+    localStorage.setItem("convId", "")
     setConversations((prev) =>
       prev.filter((conv) => conv.id !== conversationId)
     );
@@ -770,6 +771,8 @@ const Chat = () => {
   }, [currentPage, hasMore, isLoadingMore, loadConversations, searchQuery]);
 
   const handleLogout = () => {
+    localStorage.setItem("convId","")
+
     // Déconnecter le socket avant de se déconnecter
     socketService.disconnect();
     authService.logout();
@@ -829,7 +832,7 @@ const Chat = () => {
           selectedId={selectedConversation}
           onSelect={async (id) => {
             setSelectedConversation(id);
-
+            localStorage.setItem("convId",id)
             // Trouver la conversation sélectionnée
             const selectedConv = conversations.find((conv) => conv.id === id);
 
@@ -901,7 +904,9 @@ const Chat = () => {
           tags={tags}
           onTagConversation={handleTagConversation}
           onDeleteConversation={handleDeleteConversation}
-          onBack={() => setSelectedConversation(null)}
+          onBack={() =>{ 
+            localStorage.setItem("convId", "")
+            setSelectedConversation(null)}}
           isMobile={isMobile}
           onOrderCreated={handleOrderCreated}
           onNewConversationFromSocket={handleNewConversationFromSocket}
