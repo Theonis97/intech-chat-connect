@@ -202,6 +202,7 @@ export interface CreateMessageRequest {
   messageId: string; // ID du message depuis graphResponse.messages[0].id
   content: string;
   type: "text" | "image" | "video" | "document" | "audio";
+  code?: string;
   mediaId?: string; // ID du média depuis uploadMedia (seulement pour les médias)
   mediaUrl?: string; // URL du média récupérée depuis l'API Graph
   caption?: string;
@@ -226,6 +227,7 @@ export interface Message {
   _id: string;
   conversation: string;
   content: string;
+  code?: string;
   type: "text" | "image" | "video" | "document" | "audio";
   sender: "user" | "contact";
   user?: User | string; // Peut être un objet User (avec _id, name, phone, email) ou juste l'ID
@@ -553,6 +555,13 @@ export const conversationService = {
 
     return response.data.data;
   },
+
+  /**
+   * Supprime une conversation
+   */
+  async deleteConversation(conversationId: string): Promise<void> {
+    await apiClient.delete(`/api/conversation/${conversationId}/`);
+  },
 };
 
 /**
@@ -662,7 +671,7 @@ export const facebookGraphService = {
     } else if (type === "document") {
       payload.document = { id: mediaId, caption: caption };
     } else if (type === "audio") {
-      payload.audio = { id: mediaId };
+      payload.audio = { id: mediaId, voice: true };
     }
 
     if (replyId) {
@@ -817,6 +826,9 @@ export const messageService = {
     }
     if (data.caption) {
       formData.append("caption", data.caption);
+    }
+    if (data.code) {
+      formData.append("code", data.code);
     }
     if (data.token) {
       formData.append("token", data.token);

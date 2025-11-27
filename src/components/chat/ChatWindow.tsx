@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useRef, useCallback } from "react";
+import lamejs from "lamejs";
 import {
   Search,
   MoreVertical,
@@ -30,6 +31,7 @@ import {
   ShoppingCartIcon,
   Reply,
   CornerDownRight,
+  Copy,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -112,6 +114,7 @@ interface Message {
   referal?: unknown;
   id: string;
   text: string;
+  code?: string;
   sender: "user" | "contact";
   timestamp: string;
   status?: "sending" | "sent" | "delivered" | "read" | "failed";
@@ -136,6 +139,7 @@ interface Attachment {
   preview?: string;
   url?: string; // URL du média depuis l'API Graph
   duration?: number; // Durée en secondes pour les messages vocaux
+  waveform?: number[];
 }
 
 // Interface pour les métadonnées de lien
@@ -238,6 +242,147 @@ const LinkPreview = ({
   );
 };
 
+const getAudioContextCtor = (): typeof AudioContext | null => {
+  if (typeof window === "undefined") return null;
+  return (
+    window.AudioContext ||
+    (
+      window as unknown as {
+        webkitAudioContext?: typeof AudioContext;
+      }
+    ).webkitAudioContext ||
+    null
+  );
+};
+
+const float32ToInt16 = (buffer: Float32Array): Int16Array => {
+  const int16Buffer = new Int16Array(buffer.length);
+  for (let i = 0; i < buffer.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, buffer[i]));
+    int16Buffer[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+  }
+  return int16Buffer;
+};
+
+const waveformCache = new Map<string, number[]>();
+const PLACEHOLDER_WAVEFORM = [
+  0.25, 0.45, 0.7, 0.85, 0.95, 0.8, 0.55, 0.3, 0.35, 0.6, 0.9, 0.75, 0.5,
+  0.32, 0.28, 0.4, 0.65, 0.88, 0.92, 0.65,
+];
+
+const generateWaveformFromAudioSource = async (
+  src: string,
+  desiredBars = 30
+): Promise<{ waveform: number[]; duration: number }> => {
+  const AudioContextCtor = getAudioContextCtor();
+  if (!AudioContextCtor) {
+    throw new Error("AudioContext API non supportée par ce navigateur");
+  }
+
+  const audioContext = new AudioContextCtor();
+  try {
+    const response = await fetch(src);
+    if (!response.ok) {
+      throw new Error(`Impossible de charger le média audio (${response.status})`);
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    const audioBuffer = await audioContext.decodeAudioData(
+      arrayBuffer.slice(0)
+    );
+
+    const channelData = audioBuffer.getChannelData(0);
+    const sampleWindow = Math.floor(channelData.length / desiredBars) || 1;
+    const waveform: number[] = [];
+
+    for (let i = 0; i < desiredBars; i++) {
+      const start = i * sampleWindow;
+      let sum = 0;
+      for (let j = 0; j < sampleWindow; j++) {
+        sum += Math.abs(channelData[start + j] || 0);
+      }
+      waveform.push(sum / sampleWindow);
+    }
+
+    const max = Math.max(...waveform, 1);
+    const normalized = waveform.map((value) =>
+      Number(Math.min(1, value / max).toFixed(3))
+    );
+
+    return {
+      waveform: normalized,
+      duration: audioBuffer.duration,
+    };
+  } finally {
+    audioContext.close().catch(() => undefined);
+  }
+};
+
+const convertBlobToMp3 = async (blob: Blob): Promise<File> => {
+  const AudioContextCtor = getAudioContextCtor();
+  if (!AudioContextCtor) {
+    throw new Error("AudioContext non disponible");
+  }
+
+  const audioContext = new AudioContextCtor();
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    const audioBuffer = await audioContext.decodeAudioData(
+      arrayBuffer.slice(0)
+    );
+
+    const numChannels = audioBuffer.numberOfChannels > 1 ? 2 : 1;
+    const sampleRate = audioBuffer.sampleRate;
+    const mp3Encoder = new lamejs.Mp3Encoder(numChannels, sampleRate, 128);
+    const blockSize = 1152;
+    const mp3Chunks: ArrayBuffer[] = [];
+
+    const leftChannel = audioBuffer.getChannelData(0);
+    const rightChannel =
+      numChannels === 2 ? audioBuffer.getChannelData(1) : null;
+
+    for (let i = 0; i < leftChannel.length; i += blockSize) {
+      const leftChunk = leftChannel.subarray(i, i + blockSize);
+      let mp3buf: Int8Array;
+
+      if (numChannels === 2 && rightChannel) {
+        const rightChunk = rightChannel.subarray(i, i + blockSize);
+        mp3buf = mp3Encoder.encodeBuffer(
+          float32ToInt16(leftChunk),
+          float32ToInt16(rightChunk)
+        );
+      } else {
+        mp3buf = mp3Encoder.encodeBuffer(float32ToInt16(leftChunk));
+      }
+
+      if (mp3buf.length > 0) {
+        mp3Chunks.push(
+          mp3buf.buffer.slice(
+            mp3buf.byteOffset,
+            mp3buf.byteOffset + mp3buf.byteLength
+          ) as ArrayBuffer
+        );
+      }
+    }
+
+    const mp3Flush = mp3Encoder.flush();
+    if (mp3Flush.length > 0) {
+      mp3Chunks.push(
+        mp3Flush.buffer.slice(
+          mp3Flush.byteOffset,
+          mp3Flush.byteOffset + mp3Flush.byteLength
+        ) as ArrayBuffer
+      );
+    }
+
+    const mp3Blob = new Blob(mp3Chunks, { type: "audio/mpeg" });
+    return new File([mp3Blob], `voice-message-${Date.now()}.mp3`, {
+      type: "audio/mpeg",
+    });
+  } finally {
+    audioContext.close().catch(() => undefined);
+  }
+};
+
 // Composant pour lire les messages vocaux
 const VoiceMessagePlayer = ({
   attachment,
@@ -246,11 +391,41 @@ const VoiceMessagePlayer = ({
   attachment: Attachment;
   isSent: boolean;
 }) => {
+  const audioSrc = attachment.preview || attachment.url || "";
+  const cacheKey = attachment.id || audioSrc;
+  const cachedWaveform =
+    attachment.waveform?.length
+      ? attachment.waveform
+      : cacheKey && waveformCache.has(cacheKey)
+      ? waveformCache.get(cacheKey)
+      : undefined;
+
   const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [waveform, setWaveform] = useState<number[]>(cachedWaveform || []);
+  const [duration, setDuration] = useState(attachment.duration || 0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const progressAnimationRef = useRef<number | null>(null);
+
+  const stopTrackingProgress = () => {
+    if (progressAnimationRef.current !== null) {
+      cancelAnimationFrame(progressAnimationRef.current);
+      progressAnimationRef.current = null;
+    }
+  };
+
+  const trackProgress = () => {
+    if (audioRef.current && audioRef.current.duration) {
+      setProgress(
+        audioRef.current.currentTime / (audioRef.current.duration || 1)
+      );
+      progressAnimationRef.current = requestAnimationFrame(trackProgress);
+    }
+  };
 
   useEffect(() => {
     return () => {
+      stopTrackingProgress();
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
@@ -258,28 +433,93 @@ const VoiceMessagePlayer = ({
     };
   }, []);
 
-  const handlePlay = () => {
-    const audioUrl = attachment.preview || attachment.url;
-    if (audioUrl) {
-      if (!audioRef.current) {
-        audioRef.current = new Audio(audioUrl);
-        audioRef.current.onended = () => setIsPlaying(false);
-        audioRef.current.onpause = () => setIsPlaying(false);
-        audioRef.current.onplay = () => setIsPlaying(true);
-      }
+  useEffect(() => {
+    if (cachedWaveform && cachedWaveform.length) {
+      setWaveform(cachedWaveform);
+    }
+  }, [cachedWaveform]);
 
-      if (isPlaying) {
-        audioRef.current.pause();
+  useEffect(() => {
+    if (attachment.duration) {
+      setDuration(attachment.duration);
+    }
+  }, [attachment.duration]);
+
+  const hasWaveform = waveform.length > 0;
+
+  useEffect(() => {
+    let isMounted = true;
+
+    if (!hasWaveform && audioSrc) {
+      generateWaveformFromAudioSource(audioSrc)
+        .then(({ waveform: generatedWaveform, duration: computedDuration }) => {
+          if (!isMounted) return;
+          if (generatedWaveform.length) {
+            setWaveform(generatedWaveform);
+            if (cacheKey) {
+              waveformCache.set(cacheKey, generatedWaveform);
+            }
+          }
+          if (!attachment.duration && computedDuration) {
+            setDuration(Math.round(computedDuration));
+          }
+        })
+        .catch((error) => {
+          console.warn("Impossible de générer la forme d'onde:", error);
+        });
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [audioSrc, cacheKey, attachment.duration, hasWaveform]);
+
+  const handlePlay = () => {
+    if (!audioSrc) return;
+
+    if (!audioRef.current) {
+      audioRef.current = new Audio(audioSrc);
+      audioRef.current.onended = () => {
         setIsPlaying(false);
-      } else {
-        audioRef.current.play();
+        setProgress(0);
+        stopTrackingProgress();
+      };
+      audioRef.current.onpause = () => {
+        setIsPlaying(false);
+        stopTrackingProgress();
+      };
+      audioRef.current.onplay = () => {
         setIsPlaying(true);
-      }
+        setDuration(
+          attachment.duration || audioRef.current?.duration || duration
+        );
+        trackProgress();
+      };
+    }
+
+    if (!audioRef.current) return;
+
+    if (isPlaying) {
+      audioRef.current.pause();
+    } else {
+      audioRef.current.play();
     }
   };
 
+  const formatDuration = (value?: number) => {
+    const durationInSeconds = value ?? duration ?? 0;
+    const safeValue = Number.isFinite(durationInSeconds)
+      ? durationInSeconds
+      : 0;
+    const minutes = Math.floor(safeValue / 60);
+    const seconds = Math.max(0, Math.round(safeValue % 60));
+    return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  };
+
+  const waveformToDisplay = hasWaveform ? waveform : PLACEHOLDER_WAVEFORM;
+
   return (
-    <div className="flex items-center gap-3 p-2 min-w-[200px]">
+    <div className="flex items-center gap-3 p-2 min-w-[220px]">
       <Button
         variant="ghost"
         size="icon"
@@ -303,27 +543,47 @@ const VoiceMessagePlayer = ({
         )}
       </Button>
       <div className="flex-1">
-        <div className="flex items-center gap-2">
-          <div
-            className={`flex-1 h-1 rounded-full overflow-hidden ${
-              isSent ? "bg-white/20" : "bg-muted"
-            }`}
-          >
-            <div
-              className={`h-full ${isSent ? "bg-white" : "bg-primary"} w-full`}
-            />
+        <div className="flex flex-col gap-1">
+          <div className="flex items-end gap-0.5 h-10">
+            {waveformToDisplay.map((value, index) => {
+              const active =
+                index / waveformToDisplay.length <= progress + 0.01;
+              const height = Math.max(8, value * 36);
+              return (
+                <span
+                  key={index}
+                  className={`flex-1 rounded-full transition-all ${
+                    active
+                      ? isSent
+                        ? "bg-white"
+                        : "bg-primary"
+                      : isSent
+                      ? "bg-white/40"
+                      : "bg-primary/30"
+                  }`}
+                  style={{
+                    height: `${height}px`,
+                  }}
+                />
+              );
+            })}
           </div>
-          <span
-            className={`text-xs ${
-              isSent ? "text-white/70" : "text-muted-foreground"
-            }`}
-          >
-            {attachment.duration
-              ? `${Math.floor(attachment.duration / 60)}:${String(
-                  attachment.duration % 60
-                ).padStart(2, "0")}`
-              : "0:00"}
-          </span>
+          <div className="flex items-center justify-between text-[11px] uppercase tracking-wide">
+            <span
+              className={`font-medium ${
+                isSent ? "text-white/60" : "text-muted-foreground"
+              }`}
+            >
+              Voice
+            </span>
+            <span
+              className={`font-semibold ${
+                isSent ? "text-white" : "text-primary"
+              }`}
+            >
+              {formatDuration(attachment.duration || duration)}
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -335,13 +595,14 @@ const SwipeableMessage = ({
   children,
   onSwipeReply,
   isUserMessage,
+  isMobile,
 }: {
   children: React.ReactNode;
   onSwipeReply: () => void;
   isUserMessage: boolean;
+  isMobile: boolean;
 }) => {
   const [translateX, setTranslateX] = useState(0);
-  const [isHovered, setIsHovered] = useState(false);
   const startXRef = useRef(0);
   const startYRef = useRef(0);
   const isTouchActiveRef = useRef(false);
@@ -424,44 +685,47 @@ const SwipeableMessage = ({
     isHorizontalSwipeRef.current = null;
   };
 
-  // Calculer l'opacité et la position de l'icône
+  // Si on est sur desktop, pas de swipe : bouton seulement au hover
+  if (!isMobile) {
+    return (
+      <div className="relative group">
+        <div
+          className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-10 transition-all duration-150 opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 ${
+            isUserMessage
+              ? "left-0 -translate-x-full pr-2"
+              : "right-0 translate-x-full pl-2"
+          }`}
+        >
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onSwipeReply();
+            }}
+            className="pointer-events-auto rounded-full p-2 bg-muted/80 hover:bg-primary hover:text-white text-muted-foreground transition-colors duration-150 shadow-md backdrop-blur-sm"
+            title="Répondre"
+          >
+            <Reply className="h-4 w-4" />
+          </button>
+        </div>
+        {children}
+      </div>
+    );
+  }
+
+  // Calculer l'opacité et la position de l'icône pour mobile
   const absTranslate = Math.abs(translateX);
   const iconOpacity = Math.min(absTranslate / 30, 1);
   const isThresholdReached = absTranslate >= SWIPE_THRESHOLD;
 
   return (
     <div
-      className="relative group"
+      className="relative"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchCancel}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       style={{ touchAction: "pan-y" }}
     >
-      {/* Bouton de réponse au survol (desktop) */}
-      <div
-        className={`absolute top-1/2 -translate-y-1/2 z-10 transition-all duration-150 ${
-          isHovered ? "opacity-100 scale-100" : "opacity-0 scale-90"
-        } ${
-          isUserMessage
-            ? "left-0 -translate-x-full pr-2"
-            : "right-0 translate-x-full pl-2"
-        }`}
-      >
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onSwipeReply();
-          }}
-          className="rounded-full p-2 bg-muted/80 hover:bg-primary hover:text-white text-muted-foreground transition-colors duration-150 shadow-md backdrop-blur-sm"
-          title="Répondre"
-        >
-          <Reply className="h-4 w-4" />
-        </button>
-      </div>
-
       {/* Icône de réponse lors du swipe (mobile) */}
       <div
         className={`absolute top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none transition-transform duration-100 ${
@@ -509,6 +773,7 @@ const ChatWindow = ({
 }: ChatWindowProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState("");
+  const [sentRefresh, setSentRefresh] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
@@ -800,9 +1065,43 @@ const ChatWindow = ({
       type: apiMsg.type,
       mediaUrl: apiMsg.mediaUrl,
       messageId: apiMsg.messageId,
+      code: apiMsg.code,
       replyTo: apiMsg.replyTo,
     };
   }, []);
+
+  const handleCopyCode = useCallback(
+    async (value: string) => {
+      try {
+        if (
+          typeof navigator !== "undefined" &&
+          navigator?.clipboard?.writeText
+        ) {
+          await navigator.clipboard.writeText(value);
+        } else if (typeof document !== "undefined") {
+          const textarea = document.createElement("textarea");
+          textarea.value = value;
+          document.body.appendChild(textarea);
+          textarea.select();
+          document.execCommand("copy");
+          document.body.removeChild(textarea);
+        }
+
+        toast({
+          title: "Code copié",
+          description: `“${value}” a été copié dans le presse-papiers`,
+        });
+      } catch (error) {
+        console.error("Erreur lors de la copie du code:", error);
+        toast({
+          title: "Erreur",
+          description: "Impossible de copier le code",
+          variant: "destructive",
+        });
+      }
+    },
+    [toast]
+  );
 
   // Charger les messages initiaux
   const loadInitialMessages = useCallback(async () => {
@@ -820,15 +1119,17 @@ const ChatWindow = ({
       setIsLoadingInitial(false);
 
       // Scroll vers le bas après le chargement depuis le cache
-      setTimeout(() => {
-        scrollToBottom(true);
-      }, 100);
+      if(cached.page===1) {
+        setTimeout(() => {
+          scrollToBottom(true);
+        }, 100);
+     }
       return;
     }
 
     setIsLoadingInitial(true);
     try {
-      const response = await messageService.getMessages(conversation.id, 1, 50);
+      const response = await messageService.getMessages(conversation.id, 1, 100);
       const uiMessages = response.data.map(mapAPIMessageToUI);
       setMessages(uiMessages);
       setMessagePage(1);
@@ -871,7 +1172,7 @@ const ChatWindow = ({
       const response = await messageService.getMessages(
         conversation.id,
         messagePage + 1,
-        50
+        100
       );
 
       const olderMessages = response.data.map(mapAPIMessageToUI);
@@ -919,6 +1220,13 @@ const ChatWindow = ({
   useEffect(() => {
     loadInitialMessages();
   }, [loadInitialMessages]);
+
+  useEffect(() => {
+    if (sentRefresh) {
+      handleSend();
+      setSentRefresh(false);
+    }
+  }, [sentRefresh]);
 
   useEffect(() => {
     if (!products.length) {
@@ -1341,9 +1649,8 @@ const ChatWindow = ({
     return authService.getUser();
   };
 
-  const handleSend = async (msg="") => {
-    const usemessage = msg||message
-    if (!conversation || (!usemessage.trim() && attachments.length === 0)) {
+  const handleSend = async () => {
+    if (!conversation || (!message.trim() && attachments.length === 0)) {
       return;
     }
 
@@ -1358,7 +1665,7 @@ const ChatWindow = ({
       return;
     }
 
-    const messageText = usemessage.trim();
+    const messageText = message.trim();
     const messageId = Date.now().toString();
     const timestamp = new Date().toLocaleTimeString("fr-FR", {
       hour: "2-digit",
@@ -1373,7 +1680,7 @@ const ChatWindow = ({
       id: messageId,
       text: messageText,
       referal: null,
-      sender: "user",
+          sender: "user",
       timestamp,
       status: "sending",
       attachments: attachments.length > 0 ? [...attachments] : undefined,
@@ -1804,46 +2111,84 @@ const ChatWindow = ({
 
     const duration = recordingTime;
 
-    // Déterminer l'extension et le type MIME selon le format enregistré
-    // WhatsApp Business API accepte: audio/aac, audio/mp4, audio/mpeg, audio/amr, audio/ogg, audio/opus
+    const recordedMimeType = (
+      mediaRecorderRef.current?.mimeType ||
+      blobToSend.type ||
+      ""
+    ).toLowerCase();
+
+    const createFileFromBlob = (type: string, extension: string) =>
+      new File([blobToSend], `voice-message-${Date.now()}.${extension}`, {
+        type,
+      });
+
     let fileExtension = "ogg";
     let mimeType = "audio/ogg";
+    let fileToUpload: File;
+    let previewSource: Blob = blobToSend;
 
-    const recordedMimeType =
-      mediaRecorderRef.current?.mimeType || blobToSend.type;
     if (recordedMimeType.includes("ogg") || recordedMimeType.includes("opus")) {
       fileExtension = "ogg";
       mimeType = "audio/ogg";
+      fileToUpload = createFileFromBlob(mimeType, fileExtension);
     } else if (recordedMimeType.includes("mp4")) {
       fileExtension = "mp4";
       mimeType = "audio/mp4";
-    } else if (recordedMimeType.includes("webm")) {
-      // webm n'est pas accepté, on va le convertir en ogg
-      // Pour l'instant, on utilise ogg comme fallback
-      fileExtension = "ogg";
-      mimeType = "audio/ogg";
+      fileToUpload = createFileFromBlob(mimeType, fileExtension);
+    } else if (recordedMimeType.includes("aac")) {
+      fileExtension = "aac";
+      mimeType = "audio/aac";
+      fileToUpload = createFileFromBlob(mimeType, fileExtension);
+    } else if (
+      recordedMimeType.includes("mpeg") ||
+      recordedMimeType.includes("mp3")
+    ) {
+      fileExtension = "mp3";
+      mimeType = "audio/mpeg";
+      fileToUpload = createFileFromBlob(mimeType, fileExtension);
+    } else if (recordedMimeType.includes("amr")) {
+      fileExtension = "amr";
+      mimeType = "audio/amr";
+      fileToUpload = createFileFromBlob(mimeType, fileExtension);
+    } else {
+      try {
+        fileToUpload = await convertBlobToMp3(blobToSend);
+        mimeType = fileToUpload.type;
+        fileExtension = "mp3";
+        previewSource = fileToUpload;
+      } catch (conversionError) {
+        console.error(
+          "Conversion audio vers MP3 impossible, envoi du format d'origine:",
+          conversionError
+        );
+        mimeType = recordedMimeType || "audio/webm";
+        fileExtension = mimeType.split("/")[1] || "webm";
+        fileToUpload = createFileFromBlob(mimeType, fileExtension);
+      }
     }
 
-    const audioFile = new File(
-      [blobToSend],
-      `voice-message-${Date.now()}.${fileExtension}`,
-      {
-        type: mimeType,
-      }
-    );
+    const generatedWaveform =
+      audioWaveform && audioWaveform.length > 0
+        ? [...audioWaveform]
+        : undefined;
 
     const audioAttachment: Attachment = {
       id: Date.now().toString(),
-      file: audioFile,
+      file: fileToUpload,
       type: "audio",
       duration: duration,
-      preview: URL.createObjectURL(blobToSend),
+      preview: URL.createObjectURL(previewSource),
+      waveform: generatedWaveform,
     };
+
+    if (audioAttachment.waveform?.length) {
+      waveformCache.set(audioAttachment.id, audioAttachment.waveform);
+    }
 
     const messageId = Date.now().toString();
     const timestamp = new Date().toLocaleTimeString("fr-FR", {
-      hour: "2-digit",
-      minute: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
     });
 
     // Récupérer l'utilisateur connecté pour afficher son nom
@@ -1878,7 +2223,7 @@ const ChatWindow = ({
       const mediaResponse = await facebookGraphService.uploadMedia(
         account.phone_id,
         account.token,
-        audioFile
+        fileToUpload
       );
 
       // Récupérer l'URL du média et son mimeType depuis l'API Graph
@@ -2200,7 +2545,7 @@ const ChatWindow = ({
       };
 
       const response = await orderService.createOrder(orderData);
-      if(!selectedMessageForOrder) sendOrderToClient(orderData)
+      if (!selectedMessageForOrder) sendOrderToClient(orderData);
       // Mettre à jour le message avec l'ID de la commande
       setMessages((prev) =>
         prev.map((msg) =>
@@ -2243,61 +2588,60 @@ const ChatWindow = ({
     }
   };
 
-    // Fonction pour envoyé la commande créer au client
-    const sendOrderToClient = async (order: CreateOrderRequest,) => {
-  
-      const lines: string[] = [];
-  
-      // Ligne 1: Adresse
-      if (order.deliveryAddress) {
-        lines.push(order.deliveryAddress);
-      }
-  
-      // Ligne 2: Produits et quantité (format: 2 Duo + 3 Autre)
-      if (order.productsInfo) {
-        try {
-          const products = JSON.parse(order.productsInfo) as Array<{
-            productId: string;
-            productName: string;
-            quantity: number;
-            price: number;
-            total: number;
-          }>;
-  
-          if (products && products.length > 0) {
-            const productsLine = products
-              .map((p) => `${p.quantity} ${p.productName}`)
-              .join(" + ");
-            lines.push(productsLine);
-          }
-        } catch (error) {
-          console.error("Erreur lors du parsing des produits:", error);
+  // Fonction pour envoyé la commande créer au client
+  const sendOrderToClient = async (order: CreateOrderRequest) => {
+    const lines: string[] = [];
+
+    // Ligne 1: Adresse
+    if (order.deliveryAddress) {
+      lines.push(order.deliveryAddress);
+    }
+
+    // Ligne 2: Produits et quantité (format: 2 Duo + 3 Autre)
+    if (order.productsInfo) {
+      try {
+        const products = JSON.parse(order.productsInfo) as Array<{
+          productId: string;
+          productName: string;
+          quantity: number;
+          price: number;
+          total: number;
+        }>;
+
+        if (products && products.length > 0) {
+          const productsLine = products
+            .map((p) => `${p.quantity} ${p.productName}`)
+            .join(" + ");
+          lines.push(productsLine);
         }
+      } catch (error) {
+        console.error("Erreur lors du parsing des produits:", error);
       }
-  
-      // Ligne 3: Montant total
-      lines.push(order.total+"F");
-  
-      // Ligne 4: Numéros de téléphone
-      const phones: string[] = [];
-      if (order.clientPhone) {
-        phones.push(order.clientPhone);
-      }
-      if (order.secondPhone) {
-        phones.push(order.secondPhone);
-      }
-      if (phones.length > 0) {
-        lines.push(phones.join(" / "));
-      }
-  
-      // Ligne 5: Note (si elle existe)
-      if (order.orderNote) {
-        lines.push(order.orderNote);
-      }
-  
-      const textToCopy = lines.join("\n");
-      handleSend(textToCopy)
-    };
+    }
+
+    // Ligne 3: Montant total
+    lines.push(order.total + "F");
+
+    // Ligne 4: Numéros de téléphone
+    const phones: string[] = [];
+    if (order.secondPhone || order.clientPhone) {
+      phones.push(order.secondPhone.trim() || order.clientPhone);
+    }
+
+    if (phones.length > 0) {
+      lines.push(phones.join(" / "));
+    }
+
+    // Ligne 5: Note (si elle existe)
+    if (order.orderNote) {
+      lines.push(order.orderNote);
+    }
+
+    const textToCopy = lines.join("\n");
+    setMessage(textToCopy);
+    setAttachments([]);
+    setSentRefresh(true);
+  };
 
   // Fonction pour mettre à jour une commande
   const handleUpdateOrder = async () => {
@@ -2411,7 +2755,12 @@ const ChatWindow = ({
       } flex flex-col bg-chat-bg`}
     >
       {/* Chat Header */}
-      <div className={`bg-chat-header p-3 flex items-center gap-3`} style={isMobile?{position: "fixed",left:0, right:0, zIndex:1 }:{}}>
+      <div
+        className={`bg-chat-header p-3 flex items-center gap-3`}
+        style={
+          isMobile ? { position: "fixed", left: 0, right: 0, zIndex: 1 } : {}
+        }
+      >
         {/* Bouton retour sur mobile */}
         {isMobile && onBack && (
           <Button
@@ -2428,7 +2777,7 @@ const ChatWindow = ({
             {conversation.name.substring(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
-
+        
         <div className="flex-1 min-w-0">
           <h3 className="font-semibold text-white truncate">
             {conversation.name}
@@ -2461,8 +2810,8 @@ const ChatWindow = ({
                     size="icon"
                     className="text-white hover:bg-white/10"
                   >
-                    <MoreVertical className="h-5 w-5" />
-                  </Button>
+            <MoreVertical className="h-5 w-5" />
+          </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuLabel>Actions</DropdownMenuLabel>
@@ -2556,7 +2905,9 @@ const ChatWindow = ({
       {/* Messages Area */}
       <div
         ref={messagesContainerRef}
-        className={`${isMobile?"pt-20 pb-20":""} flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-1`}
+        className={`${
+          isMobile ? "pt-20 pb-20" : ""
+        } flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-1`}
         onScroll={handleScroll}
       >
         {/* Indicateur de chargement initial */}
@@ -2619,15 +2970,16 @@ const ChatWindow = ({
                     textareaRef.current?.focus();
                   }}
                   isUserMessage={msg.sender === "user"}
-                >
-                  <div
+                  isMobile={isMobile ?? false}
+          >
+            <div
                     className={`flex ${
                       msg.sender === "user" ? "justify-end" : "justify-start"
                     } mb-1`}
                   >
                     <div
                       className={`max-w-[80%] sm:max-w-[65%] rounded-lg px-3 py-2 mb-2 ${
-                        msg.sender === "user"
+                msg.sender === "user"
                           ? "bg-chat-bubble-sent text-white rounded-tr-none"
                           : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
                       }`}
@@ -2867,8 +3219,8 @@ const ChatWindow = ({
                                           >
                                             <span className="text-white font-semibold text-2xl">
                                               +{media.length - 4}
-                                            </span>
-                                          </div>
+              </span>
+            </div>
                                         )}
                                       </div>
                                     );
@@ -2886,7 +3238,7 @@ const ChatWindow = ({
                                   <span className="text-xs truncate">
                                     {attachment.file?.name || "Document"}
                                   </span>
-                                </div>
+          </div>
                               ))}
 
                               {/* Messages vocaux */}
@@ -2923,6 +3275,36 @@ const ChatWindow = ({
                             }}
                           />
                         </>
+                      )}
+
+                      {msg.code && (
+                        <div
+                          className={`mt-2 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm font-semibold ${
+                            msg.sender === "user"
+                              ? "bg-white/10 border-white/20 text-white"
+                              : "bg-emerald-50 border-emerald-100 text-emerald-900"
+                          }`}
+                        >
+                          <span className="uppercase tracking-wide">
+                            Code : {msg.code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCopyCode(String(msg.code));
+                            }}
+                            className={`flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors ${
+                              msg.sender === "user"
+                                ? "bg-white/20 text-white hover:bg-white/30"
+                                : "bg-white text-emerald-700 hover:bg-emerald-100"
+                            }`}
+                            title="Copier le code"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Copier
+                          </button>
+                        </div>
                       )}
 
                       <div
@@ -3016,7 +3398,14 @@ const ChatWindow = ({
       </div>
 
       {/* Message Input */}
-      <div className="bg-background border-t border-border" style={isMobile?{position: "fixed",left:0, right:0, bottom:0, zIndex:1 }:{}}>
+      <div
+        className="bg-background border-t border-border"
+        style={
+          isMobile
+            ? { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 1 }
+            : {}
+        }
+      >
         {/* Barre de réponse à un message */}
         {replyToMessage && (
           <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">
@@ -3266,8 +3655,8 @@ const ChatWindow = ({
                 size="icon"
                 className="text-muted-foreground flex-shrink-0"
               >
-                <Smile className="h-5 w-5" />
-              </Button>
+          <Smile className="h-5 w-5" />
+        </Button>
             </PopoverTrigger>
             <PopoverContent
               side="top"
@@ -3288,8 +3677,8 @@ const ChatWindow = ({
               fileInputRef.current?.click();
             }}
           >
-            <Paperclip className="h-5 w-5" />
-          </Button>
+          <Paperclip className="h-5 w-5" />
+        </Button>
           {/* <Popover
             open={isAttachmentMenuOpen}
             onOpenChange={setIsAttachmentMenuOpen}
@@ -3380,35 +3769,35 @@ const ChatWindow = ({
             <div className="flex-1 flex items-end gap-2 bg-muted rounded-3xl px-4 py-2 min-h-[44px] max-h-[120px] overflow-hidden">
               <Textarea
                 ref={textareaRef}
-                placeholder="Tapez un message"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
+          placeholder="Tapez un message"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
                 // onKeyDown={handleKeyDown}
                 className="flex-1 resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 p-0 min-h-[24px] max-h-[120px] overflow-y-auto"
                 rows={1}
-              />
+        />
             </div>
           )}
 
           {message.trim() || attachments.length > 0 ? (
-            <Button
-              onClick={()=>handleSend()}
-              size="icon"
+          <Button
+              onClick={() => handleSend()}
+            size="icon"
               className="bg-primary hover:bg-primary/90 rounded-full flex-shrink-0 h-11 w-11"
-            >
-              <Send className="h-5 w-5" />
-            </Button>
-          ) : (
+          >
+            <Send className="h-5 w-5" />
+          </Button>
+        ) : (
             <Button
               variant="ghost"
               size="icon"
               className="text-muted-foreground rounded-full flex-shrink-0 h-11 w-11"
               onClick={handleMicClick}
             >
-              <Mic className="h-5 w-5" />
-            </Button>
-          )}
-        </div>
+            <Mic className="h-5 w-5" />
+          </Button>
+        )}
+      </div>
       </div>
 
       {/* Dialog pour afficher l'image/vidéo en grand */}

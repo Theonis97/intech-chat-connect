@@ -133,6 +133,7 @@ export interface SocketMessage {
   conversation: string;
   content?: string;
   caption?: string;
+  code?: string;
   type: "text" | "image" | "video" | "audio" | "document";
   sender: "user" | "contact";
   status?: "sent" | "delivered" | "read" | "failed";

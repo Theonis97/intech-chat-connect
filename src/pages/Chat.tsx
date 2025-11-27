@@ -721,13 +721,34 @@ const Chat = () => {
   );
 
   const handleDeleteConversation = (conversationId: string) => {
-    localStorage.setItem("convId", "")
-    setConversations((prev) =>
-      prev.filter((conv) => conv.id !== conversationId)
-    );
-    if (selectedConversation === conversationId) {
-      setSelectedConversation(null);
-    }
+    if (!conversationId) return;
+
+    localStorage.setItem("convId", "");
+    conversationService
+      .deleteConversation(conversationId)
+      .then(() => {
+        cacheService.clearConversationCache(conversationId);
+        setConversations((prev) =>
+          prev.filter((conv) => conv.id !== conversationId)
+        );
+        setSelectedConversation((prev) =>
+          prev === conversationId ? null : prev
+        );
+        toast({
+          title: "Conversation supprimée",
+          description: "La conversation a été supprimée avec succès.",
+        });
+      })
+      .catch((error) => {
+        toast({
+          title: "Erreur",
+          description:
+            error instanceof Error
+              ? error.message
+              : "Impossible de supprimer la conversation",
+          variant: "destructive",
+        });
+      });
   };
 
   const handleNewConversation = async (contact: {
