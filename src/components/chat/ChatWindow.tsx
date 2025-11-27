@@ -266,8 +266,8 @@ const float32ToInt16 = (buffer: Float32Array): Int16Array => {
 
 const waveformCache = new Map<string, number[]>();
 const PLACEHOLDER_WAVEFORM = [
-  0.25, 0.45, 0.7, 0.85, 0.95, 0.8, 0.55, 0.3, 0.35, 0.6, 0.9, 0.75, 0.5,
-  0.32, 0.28, 0.4, 0.65, 0.88, 0.92, 0.65,
+  0.25, 0.45, 0.7, 0.85, 0.95, 0.8, 0.55, 0.3, 0.35, 0.6, 0.9, 0.75, 0.5, 0.32,
+  0.28, 0.4, 0.65, 0.88, 0.92, 0.65,
 ];
 
 const generateWaveformFromAudioSource = async (
@@ -283,7 +283,9 @@ const generateWaveformFromAudioSource = async (
   try {
     const response = await fetch(src);
     if (!response.ok) {
-      throw new Error(`Impossible de charger le média audio (${response.status})`);
+      throw new Error(
+        `Impossible de charger le média audio (${response.status})`
+      );
     }
     const arrayBuffer = await response.arrayBuffer();
     const audioBuffer = await audioContext.decodeAudioData(
@@ -393,12 +395,11 @@ const VoiceMessagePlayer = ({
 }) => {
   const audioSrc = attachment.preview || attachment.url || "";
   const cacheKey = attachment.id || audioSrc;
-  const cachedWaveform =
-    attachment.waveform?.length
-      ? attachment.waveform
-      : cacheKey && waveformCache.has(cacheKey)
-      ? waveformCache.get(cacheKey)
-      : undefined;
+  const cachedWaveform = attachment.waveform?.length
+    ? attachment.waveform
+    : cacheKey && waveformCache.has(cacheKey)
+    ? waveformCache.get(cacheKey)
+    : undefined;
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -1119,17 +1120,21 @@ const ChatWindow = ({
       setIsLoadingInitial(false);
 
       // Scroll vers le bas après le chargement depuis le cache
-      if(cached.page===1) {
+      if (cached.page === 1) {
         setTimeout(() => {
           scrollToBottom(true);
         }, 100);
-     }
+      }
       return;
     }
 
     setIsLoadingInitial(true);
     try {
-      const response = await messageService.getMessages(conversation.id, 1, 100);
+      const response = await messageService.getMessages(
+        conversation.id,
+        1,
+        100
+      );
       const uiMessages = response.data.map(mapAPIMessageToUI);
       setMessages(uiMessages);
       setMessagePage(1);
@@ -1680,7 +1685,7 @@ const ChatWindow = ({
       id: messageId,
       text: messageText,
       referal: null,
-          sender: "user",
+      sender: "user",
       timestamp,
       status: "sending",
       attachments: attachments.length > 0 ? [...attachments] : undefined,
@@ -2187,8 +2192,8 @@ const ChatWindow = ({
 
     const messageId = Date.now().toString();
     const timestamp = new Date().toLocaleTimeString("fr-FR", {
-            hour: "2-digit",
-            minute: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
     });
 
     // Récupérer l'utilisateur connecté pour afficher son nom
@@ -2777,7 +2782,7 @@ const ChatWindow = ({
             {conversation.name.substring(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
-        
+
         <div className="flex-1 min-w-0">
           <h3 className="font-semibold text-white truncate">
             {conversation.name}
@@ -2810,8 +2815,8 @@ const ChatWindow = ({
                     size="icon"
                     className="text-white hover:bg-white/10"
                   >
-            <MoreVertical className="h-5 w-5" />
-          </Button>
+                    <MoreVertical className="h-5 w-5" />
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuLabel>Actions</DropdownMenuLabel>
@@ -2971,15 +2976,15 @@ const ChatWindow = ({
                   }}
                   isUserMessage={msg.sender === "user"}
                   isMobile={isMobile ?? false}
-          >
-            <div
+                >
+                  <div
                     className={`flex ${
                       msg.sender === "user" ? "justify-end" : "justify-start"
                     } mb-1`}
                   >
                     <div
                       className={`max-w-[80%] sm:max-w-[65%] rounded-lg px-3 py-2 mb-2 ${
-                msg.sender === "user"
+                        msg.sender === "user"
                           ? "bg-chat-bubble-sent text-white rounded-tr-none"
                           : "bg-chat-bubble-received text-foreground rounded-tl-none shadow-sm"
                       }`}
@@ -3219,8 +3224,8 @@ const ChatWindow = ({
                                           >
                                             <span className="text-white font-semibold text-2xl">
                                               +{media.length - 4}
-              </span>
-            </div>
+                                            </span>
+                                          </div>
                                         )}
                                       </div>
                                     );
@@ -3238,7 +3243,7 @@ const ChatWindow = ({
                                   <span className="text-xs truncate">
                                     {attachment.file?.name || "Document"}
                                   </span>
-          </div>
+                                </div>
                               ))}
 
                               {/* Messages vocaux */}
@@ -3654,8 +3659,8 @@ const ChatWindow = ({
                 size="icon"
                 className="text-muted-foreground flex-shrink-0"
               >
-          <Smile className="h-5 w-5" />
-        </Button>
+                <Smile className="h-5 w-5" />
+              </Button>
             </PopoverTrigger>
             <PopoverContent
               side="top"
@@ -3676,8 +3681,8 @@ const ChatWindow = ({
               fileInputRef.current?.click();
             }}
           >
-          <Paperclip className="h-5 w-5" />
-        </Button>
+            <Paperclip className="h-5 w-5" />
+          </Button>
           {/* <Popover
             open={isAttachmentMenuOpen}
             onOpenChange={setIsAttachmentMenuOpen}
@@ -3768,35 +3773,35 @@ const ChatWindow = ({
             <div className="flex-1 flex items-end gap-2 bg-muted rounded-3xl px-4 py-2 min-h-[44px] max-h-[120px] overflow-hidden">
               <Textarea
                 ref={textareaRef}
-          placeholder="Tapez un message"
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
+                placeholder="Tapez un message"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
                 // onKeyDown={handleKeyDown}
                 className="flex-1 resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 p-0 min-h-[24px] max-h-[120px] overflow-y-auto"
                 rows={1}
-        />
+              />
             </div>
           )}
 
           {message.trim() || attachments.length > 0 ? (
-          <Button
+            <Button
               onClick={() => handleSend()}
-            size="icon"
+              size="icon"
               className="bg-primary hover:bg-primary/90 rounded-full flex-shrink-0 h-11 w-11"
-          >
-            <Send className="h-5 w-5" />
-          </Button>
-        ) : (
+            >
+              <Send className="h-5 w-5" />
+            </Button>
+          ) : (
             <Button
               variant="ghost"
               size="icon"
               className="text-muted-foreground rounded-full flex-shrink-0 h-11 w-11"
               onClick={handleMicClick}
             >
-            <Mic className="h-5 w-5" />
-          </Button>
-        )}
-      </div>
+              <Mic className="h-5 w-5" />
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Dialog pour afficher l'image/vidéo en grand */}
@@ -3903,25 +3908,6 @@ const ChatWindow = ({
 
           <div className="space-y-4">
             {/* Informations client */}
-
-            <div className="flex  items-center gap-2">
-              <div className="space-y-2 w-6/12">
-                <Label>Numéro Principal</Label>
-                <Input
-                  value={clientPhone}
-                  onChange={(e) => setClientPhone(e.target.value)}
-                  placeholder="+241 06 12 34 56 78"
-                />
-              </div>
-              <div className="space-y-2 w-6/12">
-                <Label>Autre nuéméro</Label>
-                <Input
-                  value={secondPhone}
-                  onChange={(e) => setSecondPhone(e.target.value)}
-                  placeholder="+241 06 12 34 56 78"
-                />
-              </div>
-            </div>
             <div className="space-y-2">
               <Label>Adresse de livraison</Label>
               <Input
@@ -3930,29 +3916,7 @@ const ChatWindow = ({
                 placeholder="Adresse de livraison"
               />
             </div>
-            <div className="flex  items-center gap-2">
-              <div className="space-y-2 w-6/12 ">
-                <Label>Frais de livraison (FCFA)</Label>
-                <Input
-                  type="number"
-                  value={deliveryFee}
-                  onChange={(e) =>
-                    setDeliveryFee(parseInt(e.target.value) || 0)
-                  }
-                  placeholder="0"
-                />
-              </div>
-
-              <div className="space-y-2 w-6/12">
-                <Label>Date de livraison</Label>
-                <Input
-                  type="date"
-                  className="w-full"
-                  value={deliveryDate}
-                  onChange={(e) => setDeliveryDate(e.target.value)}
-                />
-              </div>
-            </div>
+          
             {/* Liste des produits */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -4064,6 +4028,51 @@ const ChatWindow = ({
                 </div>
               )}
             </div>
+             
+
+            <div className="flex  items-center gap-2">
+               <div className="space-y-2 w-6/12">
+                <Label>Date de livraison</Label>
+                <Input
+                  type="date"
+                  className="w-full"
+                  value={deliveryDate}
+                  onChange={(e) => setDeliveryDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2 w-6/12 ">
+                <Label>Frais de livraison (FCFA)</Label>
+                <Input
+                  type="number"
+                  value={deliveryFee}
+                  onChange={(e) =>
+                    setDeliveryFee(parseInt(e.target.value) || 0)
+                  }
+                  placeholder="0"
+                />
+              </div>
+
+             
+            </div>
+             <div className="flex  items-center gap-2">
+             
+              <div className="space-y-2 w-6/12">
+                <Label>Numéro sécondaire</Label>
+                <Input
+                  value={secondPhone}
+                  onChange={(e) => setSecondPhone(e.target.value)}
+                  placeholder="+241 06 12 34 56 78"
+                />
+              </div>
+               <div className="space-y-2 w-6/12">
+                <Label>Numéro Principal</Label>
+                <Input
+                  value={clientPhone}
+                  onChange={(e) => setClientPhone(e.target.value)}
+                  placeholder="+241 06 12 34 56 78"
+                />
+              </div>
+            </div>
 
             <div className="space-y-2">
               <Label>Note complementaire</Label>
@@ -4078,7 +4087,7 @@ const ChatWindow = ({
             {/* Total */}
             <div className="border-t pt-4 space-y-2">
               <div className="flex justify-between items-center">
-                <Label>Sous-total (hors livraison):</Label>
+                <Label>TOTAL:</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
@@ -4086,13 +4095,13 @@ const ChatWindow = ({
                     onChange={(e) =>
                       setOrderTotal(parseInt(e.target.value) || 0)
                     }
-                    className="w-32 text-right font-semibold"
+                    className="w-50 text-right font-semibold"
                     placeholder="0"
                   />
                   <span className="text-sm">FCFA</span>
                 </div>
               </div>
-              <div className="flex justify-between items-center">
+              {/* <div className="flex justify-between items-center">
                 <span className="text-sm text-muted-foreground">
                   Frais de livraison:
                 </span>
@@ -4103,7 +4112,7 @@ const ChatWindow = ({
                 <span className="font-bold text-lg">
                   {orderTotal + deliveryFee} FCFA
                 </span>
-              </div>
+              </div> */}
             </div>
           </div>
 
