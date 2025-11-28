@@ -26,6 +26,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { orderService, Order } from "@/services/api";
 import { authService } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface OrderListSheetProps {
   open: boolean;
@@ -39,6 +40,8 @@ const OrderListSheet = ({
   onSelectOrder,
 }: OrderListSheetProps) => {
   const { toast } = useToast();
+  const jours = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -46,7 +49,7 @@ const OrderListSheet = ({
   const [deliveryDate, setDeliveryDate] = useState(() => {
     // Date du jour par défaut au format YYYY-MM-DD
     const today = new Date();
-    return today.toISOString().split("T")[0];
+    return jours[today.getDay() - 1];
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -140,6 +143,7 @@ const OrderListSheet = ({
     searchTimeoutRef.current = setTimeout(() => {
       setCurrentPage(1);
       setHasMore(true);
+      if(searchQuery)
       loadOrders(1, false);
     }, 500);
 
@@ -314,14 +318,18 @@ const OrderListSheet = ({
               </div>
 
               {/* Date de livraison */}
-              <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  type="date"
-                  value={deliveryDate}
-                  onChange={(e) => setDeliveryDate(e.target.value)}
-                  className="pl-9 w-auto"
-                />
+              <div className="relative flex-1">
+                <Select onValueChange={(value) => setDeliveryDate(value)} value={deliveryDate}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Sélectionner un jour" />
+                  </SelectTrigger>
+                  <SelectContent className="w-full" >
+                    {jours.map((jour) => (
+                      <SelectItem value={jour} key={jour}>{jour}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              
               </div>
             </div>
 

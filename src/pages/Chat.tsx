@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ConversationList from "@/components/chat/ConversationList";
-import ChatWindow from "@/components/chat/ChatWindow";
+import ChatWindow, { checkDay } from "@/components/chat/ChatWindow";
 import { InstallBanner, OfflineIndicator, IOSInstallDialog } from "@/components/pwa/InstallPWA";
 import {
   authService,
@@ -10,6 +10,7 @@ import {
   tagService,
   Conversation as APIConversation,
   Tag as APITag,
+  orderService,
 } from "@/services/api";
 import {
   socketService,
@@ -113,7 +114,17 @@ const Chat = () => {
   const [hasMore, setHasMore] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [ordersCount, setOrdersCount] = useState(0);
 
+  const jours = [
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+    "Dimanche",
+  ];
   // Récupérer l'ID du compte WhatsApp actif
   const getActiveAccountId = useCallback(() => {
     const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
@@ -839,6 +850,28 @@ const Chat = () => {
     }
   }, [newConversationId]);
 
+  useEffect(()=>{
+    loadOrdersCount()
+  },[])
+
+  const loadOrdersCount = async () => {
+    const account = getActiveAccountId();
+    if (!account) return;
+
+    try {
+      const today = checkDay(jours[new Date().getDay() - 1])
+      const response = await orderService.getOrders({
+        account: account,
+        deliveryDate: today.activeDay,
+        page: 1,
+        limit: 1,
+      });
+      setOrdersCount(response.total);
+    } catch (error) {
+      console.error("Erreur lors du chargement du nombre de commandes:", error);
+    }
+  };
+
   // Sur mobile, afficher soit la liste soit la conversation, pas les deux
   // Sur desktop, afficher les deux côte à côte
   const showConversationList = !isMobile || !selectedConversation;
@@ -851,6 +884,7 @@ const Chat = () => {
           conversations={filteredConversations}
           allConversations={conversations}
           selectedId={selectedConversation}
+          count={ordersCount}
           onSelect={async (id) => {
             setSelectedConversation(id);
             localStorage.setItem("convId",id)

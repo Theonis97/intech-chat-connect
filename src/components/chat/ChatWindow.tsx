@@ -95,6 +95,13 @@ import { Label } from "@/components/ui/label";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
 import Fuse from "fuse.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface ChatWindowProps {
   conversation?: Conversation;
@@ -785,6 +792,16 @@ const ChatWindow = ({
     allMedia: Array<{ src: string; type: "image" | "video" }>;
   } | null>(null);
 
+  const jours = [
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+    "Dimanche",
+  ];
+
   // États pour l'enregistrement vocal
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -828,8 +845,8 @@ const ChatWindow = ({
   const [deliveryFee, setDeliveryFee] = useState(0);
   const [deliveryDate, setDeliveryDate] = useState<string>(() => {
     // Date du jour par défaut au format YYYY-MM-DD
-    const today = new Date();
-    return today.toISOString().split("T")[0];
+    const today = checkDay(jours[new Date().getDay() - 1]);
+    return today.activeDay;
   });
   const [orderTotal, setOrderTotal] = useState(0); // Total éditable (hors frais de livraison)
   const [productSearchQuery, setProductSearchQuery] = useState(""); // Recherche de produits
@@ -844,6 +861,8 @@ const ChatWindow = ({
   const [messageOrders, setMessageOrders] = useState<Map<string, string>>(
     new Map()
   ); // Map messageId -> orderId
+
+  const [show, setShow] = useState(false);
 
   // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
   const scrollToBottom = useCallback(
@@ -1244,8 +1263,8 @@ const ChatWindow = ({
       event.preventDefault();
       console.log("Bouton retour détecté");
       if (onBack) onBack(); // ta fonction ici
+      setOrderDialogOpen(false)
     };
-
     // Ajoute une entrée factice dans l'historique
     history.pushState(null, "", location.href);
 
@@ -2357,14 +2376,17 @@ const ChatWindow = ({
     setClientName(conversation.name || "");
 
     // Téléphone : utiliser celui détecté, sinon le téléphone du contact
-    setClientPhone(conversation.phone || "");
-    setSecondPhone(orderInfo?.phone || "");
+    setClientPhone("+"+conversation.phone || "");
+    setSecondPhone(secondPhone || orderInfo?.phone || "");
 
     // Adresse : utiliser celle détectée
-    setDeliveryAddress(orderInfo?.address);
+    setDeliveryAddress(deliveryAddress || orderInfo?.address);
+
+    setDeliveryDate(checkDay(jours[new Date().getDay() - 1])?.activeDay
+    );
 
     // Frais de livraison
-    setDeliveryFee(orderInfo?.deliveryFee || 0);
+    setDeliveryFee(deliveryFee || orderInfo?.deliveryFee || 0);
 
     // Calculer le total initial depuis les prix extraits
 
@@ -2374,18 +2396,22 @@ const ChatWindow = ({
       items = await parseAndMatchProducts(orderInfo?.products, products);
 
       if (items.length) setOrderItems(items);
-      setOrderTotal(orderInfo?.total || 0);
+      setOrderTotal(orderTotal || orderInfo?.total || 0);
     }
 
     if (conversation.lastProduct && !items.length) {
       const product = products.find((v) => v._id == conversation.lastProduct);
-      setOrderItems([
-        {
-          product: product._id,
-          price: parseInt(product.min_price || "0"),
-          quantity: 1,
-        },
-      ]);
+      setOrderItems(
+        orderItems.length
+          ? orderItems
+          : [
+              {
+                product: product._id,
+                price: parseInt(product.min_price || "0"),
+                quantity: 1,
+              },
+            ]
+      );
       setOrderTotal(parseInt(product.min_price || "0"));
     }
 
@@ -2447,10 +2473,10 @@ const ChatWindow = ({
       setDeliveryFee(response.data.deliveryFee || 0);
       // Date de livraison : utiliser celle de la commande ou la date du jour par défaut
       if (response.data.deliveryDate) {
-        setDeliveryDate(response.data.deliveryDate.split("T")[0]); // Extraire seulement la date (YYYY-MM-DD)
+        setDeliveryDate(response.data.deliveryDate); // Extraire seulement la date (YYYY-MM-DD)
       } else {
         const today = new Date();
-        setDeliveryDate(today.toISOString().split("T")[0]);
+        setDeliveryDate(today.toISOString());
       }
       // Calculer le sous-total (total - frais de livraison)
       const subtotal = response.data.total - (response.data.deliveryFee || 0);
@@ -2567,6 +2593,10 @@ const ChatWindow = ({
         return newMap;
       });
 
+      // Mettre à jour le tags
+      const tagId = tags.find((t)=>t.name.toLowerCase()==orderData.deliveryDate.toLowerCase())?.id
+      if (tagId) onTagConversation(conversation.id, tagId)
+
       toast({
         title: "Succès",
         description: "Commande créée et envoyée au client avec succès",
@@ -2625,7 +2655,7 @@ const ChatWindow = ({
     }
 
     // Ligne 3: Montant total
-    lines.push(order.total + "F");
+    lines.push(order.total + (order.deliveryFee?" + "+order.deliveryFee:"")+"F");
 
     // Ligne 4: Numéros de téléphone
     const phones: string[] = [];
@@ -2787,7 +2817,9 @@ const ChatWindow = ({
           <h3 className="font-semibold text-white truncate">
             {conversation.name}
           </h3>
-          <p className="text-sm text-white/70 truncate">{conversation.phone}</p>
+          <p className="text-sm text-white/70 truncate">
+            +{conversation.phone}
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -3895,9 +3927,11 @@ const ChatWindow = ({
       </Dialog>
 
       {/* Dialog pour créer/modifier une commande */}
-      <Dialog open={orderDialogOpen} onOpenChange={setOrderDialogOpen}>
+      <Dialog open={orderDialogOpen} onOpenChange={()=>{setOrderDialogOpen(false);}}>
         <DialogContent
-          className="max-w-2xl max-h-[90vh] overflow-y-auto"
+          className={`max-w-2xl ${
+            isMobile ? "h-[100vh]" : "h-[90vh]"
+          } overflow-y-auto`}
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <DialogHeader>
@@ -3916,7 +3950,7 @@ const ChatWindow = ({
                 placeholder="Adresse de livraison"
               />
             </div>
-          
+
             {/* Liste des produits */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -3936,13 +3970,20 @@ const ChatWindow = ({
                   <Loader2 className="h-6 w-6 animate-spin" />
                 </div>
               ) : (
-                <div className="space-y-2 max-h-60 overflow-y-auto">
+                <div className="space-y-2 max-h-40 overflow-y-auto">
                   {products
                     .filter((product) =>
                       product.name
                         .toLowerCase()
                         .includes(productSearchQuery.toLowerCase())
                     )
+                    .sort(
+                      (item1, item2) =>
+                        orderItems.find((v) => v.product == item2._id)
+                          ?.quantity -
+                        orderItems.find((v) => v.product == item1._id)?.quantity
+                    )
+                    .slice(0, show ? 1000 : 1)
                     .map((product) => {
                       const existingItem = orderItems.find(
                         (item) => item.product === product._id
@@ -3955,7 +3996,7 @@ const ChatWindow = ({
                           className="flex items-center justify-between p-2 border rounded"
                         >
                           <div className="flex-1">
-                            <p className="font-medium">{product.name}</p>
+                            <p className="font-medium">{product.name + (product.code ?` (${product.code})`:"")}</p>
                             <p className="text-sm text-muted-foreground">
                               {product.price || 0} FCFA
                             </p>
@@ -4027,49 +4068,66 @@ const ChatWindow = ({
                     })}
                 </div>
               )}
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-5 w-5"
+                onClick={() => {
+                  setShow(!show);
+                }}
+              >
+                {!show ? "+" : "-"}
+              </Button>
             </div>
-             
 
             <div className="flex  items-center gap-2">
-               <div className="space-y-2 w-6/12">
-                <Label>Date de livraison</Label>
-                <Input
-                  type="date"
-                  className="w-full"
-                  value={deliveryDate}
-                  onChange={(e) => setDeliveryDate(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2 w-6/12 ">
-                <Label>Frais de livraison (FCFA)</Label>
-                <Input
-                  type="number"
-                  value={deliveryFee}
-                  onChange={(e) =>
-                    setDeliveryFee(parseInt(e.target.value) || 0)
-                  }
-                  placeholder="0"
-                />
-              </div>
-
-             
-            </div>
-             <div className="flex  items-center gap-2">
-             
               <div className="space-y-2 w-6/12">
                 <Label>Numéro sécondaire</Label>
                 <Input
                   value={secondPhone}
                   onChange={(e) => setSecondPhone(e.target.value)}
-                  placeholder="+241 06 12 34 56 78"
+                  placeholder="06 12 34 56 78"
                 />
               </div>
-               <div className="space-y-2 w-6/12">
+              <div className="space-y-2 w-6/12">
                 <Label>Numéro Principal</Label>
                 <Input
                   value={clientPhone}
                   onChange={(e) => setClientPhone(e.target.value)}
-                  placeholder="+241 06 12 34 56 78"
+                  placeholder="06 12 34 56 78"
+                />
+              </div>
+            </div>
+
+            <div className="flex  items-center gap-2">
+              <div className="space-y-2 w-6/12">
+                <Label>Jour de livraison</Label>
+
+                <Select
+                  onValueChange={(value) => setDeliveryDate(value)}
+                  value={deliveryDate}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Sélectionner un jour" />
+                  </SelectTrigger>
+                  <SelectContent className="w-full">
+                    {jours.map((jour) => (
+                      <SelectItem value={jour} key={jour}>
+                        {(checkDay(jour).hour > 19 || checkDay(jour).hour < 6) && checkDay(jour).activeDay.toLowerCase() === jour.toLocaleLowerCase()  ? "Demain": jour }
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2 w-6/12 ">
+                <Label>Frais de livraison (FCFA)</Label>
+                <Input
+                  type="number"
+                  value={deliveryFee || ""}
+                  onChange={(e) =>
+                    setDeliveryFee(parseInt(e.target.value) || 0)
+                  }
+                  placeholder="0"
                 />
               </div>
             </div>
@@ -4091,11 +4149,11 @@ const ChatWindow = ({
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
-                    value={orderTotal}
+                    value={orderTotal || ""}
                     onChange={(e) =>
                       setOrderTotal(parseInt(e.target.value) || 0)
                     }
-                    className="w-50 text-right font-semibold"
+                    className="w-50 text-left font-semibold"
                     placeholder="0"
                   />
                   <span className="text-sm">FCFA</span>
@@ -4116,32 +4174,25 @@ const ChatWindow = ({
             </div>
           </div>
 
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setOrderDialogOpen(false);
-                resetOrderForm();
-              }}
-            >
-              Annuler
-            </Button>
-            <Button
-              onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
-              disabled={isCreatingOrder || isUpdatingOrder || orderTotal <= 0}
-            >
-              {isCreatingOrder || isUpdatingOrder ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  {currentOrder ? "Modification..." : "Création..."}
-                </>
-              ) : currentOrder ? (
-                "Modifier"
-              ) : (
-                "Créer"
-              )}
-            </Button>
-          </DialogFooter>
+          <Button
+            onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
+            disabled={
+              isCreatingOrder ||
+              isUpdatingOrder ||
+              (orderTotal <= 0 && !orderNote.trim())
+            }
+          >
+            {isCreatingOrder || isUpdatingOrder ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                {currentOrder ? "Modification..." : "Création..."}
+              </>
+            ) : currentOrder ? (
+              "Modifier"
+            ) : (
+              "Valider"
+            )}
+          </Button>
         </DialogContent>
       </Dialog>
     </div>
@@ -4162,5 +4213,46 @@ const MessageCircleIcon = ({ className }: { className?: string }) => (
     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
   </svg>
 );
+
+
+export const checkDay = (day) => {
+  const days = ["Dimanche","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"];
+
+  const now = new Date();
+  const currentIndex = now.getDay(); // Jour réel du calendrier
+  const hour = now.getHours();
+  // ---- Déterminer le jour actif selon ta logique ----
+  let activeIndex;
+
+  if (hour >= 6 && hour < 20) {
+    // De 6h à 20h → jour normal
+    activeIndex = currentIndex;
+  } else {
+    // De 20h à 6h → demain (mais selon TA logique, pas le calendrier)
+    // Demain = le jour suivant du calendrier
+    const calendarTomorrow = (currentIndex + 1) % 7;
+
+    // MAIS entre minuit et 6h → demain = le même jour qu’hier appelait “demain”
+    if (hour < 6) {
+      // On utilise le currentIndex comme "demain"
+      activeIndex = currentIndex; 
+    } else {
+      // On est entre 20h et minuit → demain = demain du calendrier
+      activeIndex = calendarTomorrow;
+    }
+  }
+
+  const activeDay = days[activeIndex];
+
+  // Jour passé en paramètre correspond-il au jour actif ?
+  const isToday = activeDay.toLowerCase() === day.toLowerCase() && hour >= 6 && hour < 20;
+
+  return {
+    result: isToday,
+    activeDay, // le jour considéré comme "aujourd'hui" selon TA logique
+    hour
+  };
+};
+
 
 export default ChatWindow;

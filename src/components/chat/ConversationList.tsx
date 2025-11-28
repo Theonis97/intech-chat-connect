@@ -1,5 +1,17 @@
 import { useState, useRef, useEffect } from "react";
-import { Search, MoreVertical, Plus, Tag as TagIcon, ArrowLeft, Pencil, UserPlus, User, LogOut, Loader2, ShoppingBag } from "lucide-react";
+import {
+  Search,
+  MoreVertical,
+  Plus,
+  Tag as TagIcon,
+  ArrowLeft,
+  Pencil,
+  UserPlus,
+  User,
+  LogOut,
+  Loader2,
+  ShoppingBag,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +36,7 @@ import UserProfile from "@/components/chat/UserProfile";
 import type { Conversation, Tag } from "@/pages/Chat";
 import { orderService } from "@/services/api";
 import { authService } from "@/services/api";
+import { checkDay } from "./ChatWindow";
 
 interface ConversationListProps {
   conversations: Conversation[];
@@ -36,7 +49,11 @@ interface ConversationListProps {
   selectedTag: string | null;
   onSelectTag: (tagId: string | null) => void;
   onAddTag: (name: string, color?: string) => void;
-  onNewConversation?: (contact: { id: string; name: string; phone: string }) => void;
+  onNewConversation?: (contact: {
+    id: string;
+    name: string;
+    phone: string;
+  }) => void;
   isMobile?: boolean;
   onLogout?: () => void;
   onSwitchAccount?: (accountId: string) => void;
@@ -47,14 +64,15 @@ interface ConversationListProps {
   hasMore?: boolean;
   onLoadMore?: () => void;
   orderCreatedTrigger?: number;
+  count?: number;
 }
 
-const ConversationList = ({ 
-  conversations, 
+const ConversationList = ({
+  conversations,
   allConversations,
-  selectedId, 
-  onSelect, 
-  activeFilter, 
+  selectedId,
+  onSelect,
+  activeFilter,
   onFilterChange,
   tags,
   selectedTag,
@@ -71,13 +89,14 @@ const ConversationList = ({
   hasMore = false,
   onLoadMore,
   orderCreatedTrigger,
+  count,
 }: ConversationListProps) => {
   const [newTagName, setNewTagName] = useState("");
   const [selectedColor, setSelectedColor] = useState("#4ECDC4");
   const [isAddTagDialogOpen, setIsAddTagDialogOpen] = useState(false);
   const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
   const [isOrderListOpen, setIsOrderListOpen] = useState(false);
-  const [ordersCount, setOrdersCount] = useState(0);
+  const [ordersCount, setOrdersCount] = useState(count || 0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -103,44 +122,28 @@ const ConversationList = ({
   const getActiveAccount = () => {
     const user = authService.getUser();
     if (!user || !user.accounts || user.accounts.length === 0) return null;
-    
+
     const activeAccountId = localStorage.getItem("activeWhatsAppAccount");
     if (activeAccountId) {
       const account = user.accounts.find((acc) => acc._id === activeAccountId);
       if (account) return account;
     }
-    
+
     return user.accounts[0];
   };
 
-  // Charger le nombre de commandes pour la date du jour
   useEffect(() => {
-    const loadOrdersCount = async () => {
-      const account = getActiveAccount();
-      if (!account || !account._id) return;
-
-      try {
-        const today = new Date().toISOString().split('T')[0];
-        const response = await orderService.getOrders({
-          account: account._id,
-          deliveryDate: today,
-          page: 1,
-          limit: 1,
-        });
-        setOrdersCount(response.total);
-      } catch (error) {
-        console.error("Erreur lors du chargement du nombre de commandes:", error);
-      }
-    };
-
-    loadOrdersCount();
-  }, []);
+    setOrdersCount(count);
+  }, [count]);
 
   // Écouter les changements du trigger pour incrémenter le compteur
   const prevTriggerRef = useRef<number>(0);
-  
+
   useEffect(() => {
-    if (orderCreatedTrigger !== undefined && orderCreatedTrigger !== prevTriggerRef.current) {
+    if (
+      orderCreatedTrigger !== undefined &&
+      orderCreatedTrigger !== prevTriggerRef.current
+    ) {
       prevTriggerRef.current = orderCreatedTrigger;
       // Incrémenter le compteur quand le trigger change
       setOrdersCount((prev) => prev + 1);
@@ -165,7 +168,9 @@ const ConversationList = ({
 
   // Calculer les compteurs
   const unreadCount = allConversations.filter((conv) => conv.unread > 0).length;
-  const openCount = allConversations.filter((conv) => conv.status === "open").length;
+  const openCount = allConversations.filter(
+    (conv) => conv.status === "open"
+  ).length;
 
   const filters = [
     { id: "all" as const, label: "Toutes" },
@@ -175,7 +180,8 @@ const ConversationList = ({
   ];
 
   const getTagCount = (tagName: string) => {
-    return allConversations.filter((conv) => conv.tags?.includes(tagName)).length;
+    return allConversations.filter((conv) => conv.tags?.includes(tagName))
+      .length;
   };
 
   const handleAddTag = () => {
@@ -187,22 +193,26 @@ const ConversationList = ({
     }
   };
   return (
-    <div className={`w-full ${isMobile ? "" : "md:w-96"} bg-chat-sidebar-bg ${isMobile ? "" : "border-r"} border-border flex flex-col`}>
+    <div
+      className={`w-full ${isMobile ? "" : "md:w-96"} bg-chat-sidebar-bg ${
+        isMobile ? "" : "border-r"
+      } border-border flex flex-col`}
+    >
       {/* Header */}
       <div className="bg-chat-header p-4 flex items-center justify-between">
         <h2 className="text-white font-semibold text-lg">Discussions</h2>
         <div className="flex items-center gap-2">
-          <Button 
-            variant="ghost" 
-            size="icon" 
+          <Button
+            variant="ghost"
+            size="icon"
             className="text-white hover:bg-white/10"
             onClick={() => setIsNewConversationOpen(true)}
           >
             <UserPlus className="h-5 w-5" />
           </Button>
-          <Button 
-            variant="ghost" 
-            size="icon" 
+          <Button
+            variant="ghost"
+            size="icon"
             className="text-white hover:bg-white/10 relative"
             onClick={() => setIsOrderListOpen(true)}
           >
@@ -215,7 +225,11 @@ const ConversationList = ({
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="text-white hover:bg-white/10">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-white hover:bg-white/10"
+              >
                 <MoreVertical className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
@@ -263,8 +277,8 @@ const ConversationList = ({
             size="sm"
             onClick={() => onFilterChange(filter.id)}
             className={`flex-shrink-0 ${
-              activeFilter === filter.id 
-                ? "bg-primary text-primary-foreground" 
+              activeFilter === filter.id
+                ? "bg-primary text-primary-foreground"
                 : "text-foreground hover:bg-accent"
             }`}
           >
@@ -280,7 +294,10 @@ const ConversationList = ({
           <div className="p-3">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-semibold text-foreground">Étiquettes</h3>
-              <Dialog open={isAddTagDialogOpen} onOpenChange={setIsAddTagDialogOpen}>
+              <Dialog
+                open={isAddTagDialogOpen}
+                onOpenChange={setIsAddTagDialogOpen}
+              >
                 <DialogTrigger asChild>
                   <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
                     <Plus className="h-4 w-4" />
@@ -297,7 +314,7 @@ const ConversationList = ({
                       onChange={(e) => setNewTagName(e.target.value)}
                       onKeyPress={(e) => e.key === "Enter" && handleAddTag()}
                     />
-                    
+
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="text-sm font-medium text-foreground">
@@ -342,7 +359,10 @@ const ConversationList = ({
                       >
                         Annuler
                       </Button>
-                      <Button onClick={handleAddTag} disabled={!newTagName.trim()}>
+                      <Button
+                        onClick={handleAddTag}
+                        disabled={!newTagName.trim()}
+                      >
                         Créer
                       </Button>
                     </div>
@@ -354,7 +374,9 @@ const ConversationList = ({
               <div className="text-center py-8 text-muted-foreground">
                 <TagIcon className="h-12 w-12 mx-auto mb-2 opacity-50" />
                 <p>Aucune étiquette</p>
-                <p className="text-sm">Créez une étiquette pour organiser vos conversations</p>
+                <p className="text-sm">
+                  Créez une étiquette pour organiser vos conversations
+                </p>
               </div>
             ) : (
               <div className="space-y-1">
@@ -373,7 +395,9 @@ const ConversationList = ({
                           className="h-4 w-4 rounded-full flex-shrink-0"
                           style={{ backgroundColor: tag.color || "#4ECDC4" }}
                         />
-                        <span className="font-medium text-foreground truncate">{tag.name}</span>
+                        <span className="font-medium text-foreground truncate">
+                          {tag.name}
+                        </span>
                       </div>
                       <span className="text-sm text-muted-foreground ml-2 flex-shrink-0">
                         {count}
@@ -430,78 +454,86 @@ const ConversationList = ({
             ) : (
               <>
                 {conversations.map((conversation) => (
-                <div
-                  key={conversation.id}
-                  onClick={() => onSelect(conversation.id)}
-                  className={`p-3 flex items-start gap-3 cursor-pointer hover:bg-chat-sidebar-hover transition-colors ${
-                    selectedId === conversation.id ? "bg-chat-sidebar-hover" : ""
-                  }`}
-                >
-                  <Avatar className="h-12 w-12 flex-shrink-0">
-                    <AvatarFallback className="bg-primary text-primary-foreground">
-                      {(conversation.name||conversation.phone).substring(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
+                  <div
+                    key={conversation.id}
+                    onClick={() => onSelect(conversation.id)}
+                    className={`p-3 flex items-start gap-3 cursor-pointer hover:bg-chat-sidebar-hover transition-colors ${
+                      selectedId === conversation.id
+                        ? "bg-chat-sidebar-hover"
+                        : ""
+                    }`}
+                  >
+                    <Avatar className="h-12 w-12 flex-shrink-0">
+                      <AvatarFallback className="bg-primary text-primary-foreground">
+                        {(conversation.name || conversation.phone)
+                          .substring(0, 2)
+                          .toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-semibold text-foreground truncate">{conversation.name||conversation.phone}</h3>
-                      <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
-                        {conversation.timestamp}
-                      </span>
-                    </div>
-                    
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm text-muted-foreground truncate">
-                        {conversation.lastMessage || "Aucun message"}
-                      </p>
-                      <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-                        {conversation.unread > 0 && (
-                          <Badge className="bg-primary text-primary-foreground text-xs h-5 min-w-5 flex items-center justify-center px-1.5 rounded-full">
-                            {conversation.unread > 99 ? "99+" : conversation.unread}
-                          </Badge>
-                        )}
-                        {conversation.status === "open" && (
-                          <Badge className="bg-chat-status-badge text-white text-xs">
-                            Ouvert
-                          </Badge>
-                        )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between mb-1">
+                        <h3 className="font-semibold text-foreground truncate">
+                          {conversation.name || conversation.phone}
+                        </h3>
+                        <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
+                          {conversation.timestamp}
+                        </span>
                       </div>
-                    </div>
-                    
-                    {/* Tags display */}
-                    {conversation.tags && conversation.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-2">
-                        {conversation.tags.map((tagName) => {
-                          const tag = tags.find((t) => t.name === tagName);
-                          return (
-                            <Badge
-                              key={tagName}
-                              className="text-xs"
-                              style={{
-                                backgroundColor: tag?.color || "#4ECDC4",
-                                color: "white",
-                              }}
-                            >
-                              {tagName}
+
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm text-muted-foreground truncate">
+                          {conversation.lastMessage || "Aucun message"}
+                        </p>
+                        <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+                          {conversation.unread > 0 && (
+                            <Badge className="bg-primary text-primary-foreground text-xs h-5 min-w-5 flex items-center justify-center px-1.5 rounded-full">
+                              {conversation.unread > 99
+                                ? "99+"
+                                : conversation.unread}
                             </Badge>
-                          );
-                        })}
+                          )}
+                          {conversation.status === "open" && (
+                            <Badge className="bg-chat-status-badge text-white text-xs">
+                              Ouvert
+                            </Badge>
+                          )}
+                        </div>
                       </div>
-                    )}
+
+                      {/* Tags display */}
+                      {conversation.tags && conversation.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-2">
+                          {conversation.tags.map((tagName) => {
+                            const tag = tags.find((t) => t.name === tagName);
+                            return (
+                              <Badge
+                                key={tagName}
+                                className="text-xs"
+                                style={{
+                                  backgroundColor: tag?.color || "#4ECDC4",
+                                  color: "white",
+                                }}
+                              >
+                                {tagName}
+                              </Badge>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-              {isLoadingMore && (
-                <div className="flex items-center justify-center py-4">
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                </div>
-              )}
-              {!hasMore && conversations.length > 0 && (
-                <div className="flex items-center justify-center py-4 text-muted-foreground text-sm">
-                  <p></p>
-                </div>
-              )}
+                ))}
+                {isLoadingMore && (
+                  <div className="flex items-center justify-center py-4">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                  </div>
+                )}
+                {!hasMore && conversations.length > 0 && (
+                  <div className="flex items-center justify-center py-4 text-muted-foreground text-sm">
+                    <p></p>
+                  </div>
+                )}
               </>
             )}
           </>
@@ -521,14 +553,16 @@ const ConversationList = ({
       />
 
       {/* Sheet pour la liste des commandes */}
-      <OrderListSheet
-        open={isOrderListOpen}
-        onOpenChange={setIsOrderListOpen}
-        onSelectOrder={(order) => {
-          // Optionnel : gérer la sélection d'une commande
-          console.log("Commande sélectionnée:", order);
-        }}
-      />
+      {isOrderListOpen && (
+        <OrderListSheet
+          open={isOrderListOpen}
+          onOpenChange={setIsOrderListOpen}
+          onSelectOrder={(order) => {
+            // Optionnel : gérer la sélection d'une commande
+            console.log("Commande sélectionnée:", order);
+          }}
+        />
+      )}
 
       {/* Dialog Profil Utilisateur */}
       <UserProfile
