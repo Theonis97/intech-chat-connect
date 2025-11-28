@@ -2594,8 +2594,8 @@ const ChatWindow = ({
       });
 
       // Mettre à jour le tags
-      const tagId = tags.find((t)=>t.name.toLowerCase()==orderData.deliveryDate.toLowerCase())?.id
-      if (tagId) onTagConversation(conversation.id, tagId)
+      // const tagId = tags.find((t)=>t.name.toLowerCase()==orderData.deliveryDate.toLowerCase())?.id
+      // if (tagId) onTagConversation(conversation.id, tagId)
 
       toast({
         title: "Succès",
