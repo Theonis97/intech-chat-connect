@@ -1958,6 +1958,10 @@ const ChatWindow = ({
     }, 0);
   };
 
+  const wait=(ms)=> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
   // Gérer la sélection d'un produit du catalogue
   const handleProductSelect = async (product: Product, isCatalog = false) => {
     if (!conversation) return;
@@ -1986,7 +1990,7 @@ const ChatWindow = ({
         let graphResponse = null;
         let mediaId: string | undefined;
 
-        const messageId = `temp-${Date.now()}`;
+        const messageId = `temp-${index}-${Date.now()}`;
         const user = getCurrentUser();
         if (!user) return;
 
@@ -2084,6 +2088,7 @@ const ChatWindow = ({
         if (!isCatalog && product) {
           uppdateConversationLastProduct(conversation.id, product._id);
         }
+        await wait(700)
       }
     } catch (error) {
       const errorMessage =
@@ -4241,10 +4246,9 @@ const ChatWindow = ({
                         .includes(productSearchQuery.toLowerCase())
                     )
                     .sort(
-                      (item1, item2) =>
-                        orderItems.find((v) => v.product == item2._id)
-                          ?.quantity -
-                        orderItems.find((v) => v.product == item1._id)?.quantity
+                      (a, b) =>
+                        (orderItems.find((v) => v.product == b._id)?.quantity ?? 0) -
+                        (orderItems.find((v) => v.product == a._id)?.quantity ?? 0)
                     )
                     .slice(0, show ? 1000 : 1)
                     .map((product) => {
