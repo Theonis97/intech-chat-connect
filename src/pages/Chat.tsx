@@ -3,7 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatWindow, { checkDay } from "@/components/chat/ChatWindow";
-import { InstallBanner, OfflineIndicator, IOSInstallDialog } from "@/components/pwa/InstallPWA";
+import {
+  InstallBanner,
+  OfflineIndicator,
+  IOSInstallDialog,
+} from "@/components/pwa/InstallPWA";
 import {
   authService,
   conversationService,
@@ -65,7 +69,9 @@ const mapAPIConversationToUI = (apiConv: APIConversation): Conversation => {
     apiConv.lastMessage &&
     typeof apiConv.lastMessage === "object" &&
     "content" in apiConv.lastMessage
-      ? (apiConv.lastMessage as { content?: string }).content || (apiConv.lastMessage as { type?: string }).type ||""
+      ? (apiConv.lastMessage as { content?: string }).content ||
+        (apiConv.lastMessage as { type?: string }).type ||
+        ""
       : "";
 
   return {
@@ -195,7 +201,6 @@ const Chat = () => {
             // Fusionner : nouvelles conversations en premier, puis celles de l'API
             return [...newOnes, ...newConversations];
           });
-         
 
           // Mettre en cache seulement si pas de recherche
           if (!search) {
@@ -496,10 +501,16 @@ const Chat = () => {
     }
   }, [navigate, loadConversations, loadTags, selectedConversation]);
 
-  useEffect(()=>{
-    if (!selectedConversation&& (!isMobile || (isMobile && localStorage.getItem("convId")))&& conversations.length)
-      setSelectedConversation(localStorage.getItem("convId")||conversations[0].id);
-  },[isMobile, conversations])
+  useEffect(() => {
+    if (
+      !selectedConversation &&
+      (!isMobile || (isMobile && localStorage.getItem("convId"))) &&
+      conversations.length
+    )
+      setSelectedConversation(
+        localStorage.getItem("convId") || conversations[0].id
+      );
+  }, [isMobile, conversations]);
 
   // Recherche avec debounce
   useEffect(() => {
@@ -561,7 +572,8 @@ const Chat = () => {
 
   const handleTagConversation = async (
     conversationId: string,
-    tagId: string
+    tagId: string,
+    isSent?: boolean
   ) => {
     const tag = tags.find((t) => t.id === tagId);
     if (!tag) return;
@@ -574,7 +586,9 @@ const Chat = () => {
           const isTagged = currentTags.includes(tagName);
 
           const updatedTags = isTagged
-            ? currentTags.filter((t) => t !== tagName)
+            ? isSent
+              ? currentTags
+              : currentTags.filter((t) => t !== tagName)
             : [...currentTags, tagName];
 
           const updatedConv = {
@@ -586,21 +600,12 @@ const Chat = () => {
           cacheService.updateCachedConversation(conversationId, updatedConv);
 
           // Mettre à jour via l'API avec les tags séparés par des virgules
-          const tagsString = updatedTags.join(",");
-          conversationService
-            .updateConversation(conversationId, {
-              tags: tagsString,
-            })
-            .catch((error) => {
-              console.error("Erreur lors de la mise à jour des tags:", error);
-              toast({
-                title: "Erreur",
-                description: "Impossible de mettre à jour les étiquettes",
-                variant: "destructive",
-              });
-              // Recharger les conversations en cas d'erreur
-              loadConversations(1, true);
-            });
+          const tagsString = updatedTags
+            ?.filter((tag) => tag && tag.trim() !== "")
+            ?.join(",");
+          conversationService.updateConversation(conversationId, {
+            tags: tagsString,
+          });
 
           return updatedConv;
         }
@@ -803,7 +808,7 @@ const Chat = () => {
   }, [currentPage, hasMore, isLoadingMore, loadConversations, searchQuery]);
 
   const handleLogout = () => {
-    localStorage.setItem("convId","")
+    localStorage.setItem("convId", "");
 
     // Déconnecter le socket avant de se déconnecter
     socketService.disconnect();
@@ -850,16 +855,16 @@ const Chat = () => {
     }
   }, [newConversationId]);
 
-  useEffect(()=>{
-    loadOrdersCount()
-  },[])
+  useEffect(() => {
+    loadOrdersCount();
+  }, []);
 
   const loadOrdersCount = async () => {
     const account = getActiveAccountId();
     if (!account) return;
 
     try {
-      const today = checkDay(jours[new Date().getDay() - 1])
+      const today = checkDay(jours[new Date().getDay() - 1]);
       const response = await orderService.getOrders({
         account: account,
         deliveryDate: today.activeDay,
@@ -887,7 +892,7 @@ const Chat = () => {
           count={ordersCount}
           onSelect={async (id) => {
             setSelectedConversation(id);
-            localStorage.setItem("convId",id)
+            localStorage.setItem("convId", id);
             // Trouver la conversation sélectionnée
             const selectedConv = conversations.find((conv) => conv.id === id);
 
@@ -959,15 +964,16 @@ const Chat = () => {
           tags={tags}
           onTagConversation={handleTagConversation}
           onDeleteConversation={handleDeleteConversation}
-          onBack={() =>{ 
-            localStorage.setItem("convId", "")
-            setSelectedConversation(null)}}
+          onBack={() => {
+            localStorage.setItem("convId", "");
+            setSelectedConversation(null);
+          }}
           isMobile={isMobile}
           onOrderCreated={handleOrderCreated}
           onNewConversationFromSocket={handleNewConversationFromSocket}
         />
       )}
-      
+
       {/* Composants PWA */}
       <OfflineIndicator />
       <InstallBanner />

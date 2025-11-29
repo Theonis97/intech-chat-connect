@@ -47,6 +47,7 @@ import {
   Order,
   CreateOrderRequest,
   UpdateOrderRequest,
+  conversationService,
 } from "@/services/api";
 import {
   socketService,
@@ -106,7 +107,7 @@ import {
 interface ChatWindowProps {
   conversation?: Conversation;
   tags: Tag[];
-  onTagConversation: (conversationId: string, tagId: string) => void;
+  onTagConversation: (conversationId: string, tagId: string, isSent?:boolean) => void;
   onDeleteConversation: (conversationId: string) => void;
   onBack?: () => void;
   isMobile?: boolean;
@@ -782,6 +783,10 @@ const ChatWindow = ({
   const { toast } = useToast();
   const [message, setMessage] = useState("");
   const [sentRefresh, setSentRefresh] = useState(false);
+  const [newOrder, setNewOrder] = useState<
+    CreateOrderRequest | UpdateOrderRequest
+  >();
+
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
@@ -858,6 +863,8 @@ const ChatWindow = ({
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isUpdatingOrder, setIsUpdatingOrder] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
+  const [currentOrderId, setCurrentOrderId] = useState("");
+
   const [messageOrders, setMessageOrders] = useState<Map<string, string>>(
     new Map()
   ); // Map messageId -> orderId
@@ -1087,6 +1094,7 @@ const ChatWindow = ({
       messageId: apiMsg.messageId,
       code: apiMsg.code,
       replyTo: apiMsg.replyTo,
+      orderId: apiMsg.orderId,
     };
   }, []);
 
@@ -1247,7 +1255,14 @@ const ChatWindow = ({
 
   useEffect(() => {
     if (sentRefresh) {
-      handleSend();
+      handleSend().then(() => {
+        // Mettre à jour le tags
+        const tag = tags.find(
+          (t) => t.name.toLowerCase() == newOrder?.deliveryDate.toLowerCase()
+        );
+        if (tag) onTagConversation(conversation.id, tag.id, true);
+      });
+
       setSentRefresh(false);
     }
   }, [sentRefresh]);
@@ -1263,7 +1278,7 @@ const ChatWindow = ({
       event.preventDefault();
       console.log("Bouton retour détecté");
       if (onBack) onBack(); // ta fonction ici
-      setOrderDialogOpen(false)
+      setOrderDialogOpen(false);
     };
     // Ajoute une entrée factice dans l'historique
     history.pushState(null, "", location.href);
@@ -1275,6 +1290,7 @@ const ChatWindow = ({
       window.removeEventListener("popstate", handleBack);
     };
   }, []);
+
 
   const getProducts = async () => {
     // Charger les produits
@@ -1334,8 +1350,9 @@ const ChatWindow = ({
 
       // Mettre à jour le cache
       if (msg.conversation) {
-        cacheService.addMessageToCache(msg.conversation, uiMessage);
-        console.log("✅ Message ajouté au cache");
+        const cached = cacheService.getCachedMessages(msg.conversation);
+        if (cached && cached.messages.length > 0)
+          cacheService.addMessageToCache(msg.conversation, uiMessage);
       }
       // Vérifier si le message appartient à la conversation actuelle
       if (msg.conversation === conversation?.id) {
@@ -1707,6 +1724,7 @@ const ChatWindow = ({
       sender: "user",
       timestamp,
       status: "sending",
+      orderId: currentOrderId||"",
       attachments: attachments.length > 0 ? [...attachments] : undefined,
       userName: currentUser?.name,
       isAssistant: false,
@@ -1840,6 +1858,7 @@ const ChatWindow = ({
         messageId: messageIdFromGraph,
         content: currentMessage || "",
         type: messageType,
+        orderId: currentOrderId || "",
         mediaId: mediaId,
         mediaUrl: mediaUrl,
         caption:
@@ -1869,6 +1888,7 @@ const ChatWindow = ({
             const updatedMessage = {
               ...msg,
               id: savedMessage._id,
+              orderId: savedMessage.orderId,
               status: "sent" as const,
             };
             // Ajouter le message au cache immédiatement
@@ -2368,6 +2388,8 @@ const ChatWindow = ({
   ) => {
     if (!conversation) return;
     if (isMsg) setSelectedMessageForOrder(msg);
+    setCurrentOrder(null);
+    setCurrentOrderId("");
 
     // Extraire les informations de commande depuis le message
     const orderInfo = extractOrderInfo(msg.text);
@@ -2376,14 +2398,13 @@ const ChatWindow = ({
     setClientName(conversation.name || "");
 
     // Téléphone : utiliser celui détecté, sinon le téléphone du contact
-    setClientPhone("+"+conversation.phone || "");
+    setClientPhone("+" + conversation.phone || "");
     setSecondPhone(secondPhone || orderInfo?.phone || "");
 
     // Adresse : utiliser celle détectée
     setDeliveryAddress(deliveryAddress || orderInfo?.address);
 
-    setDeliveryDate(checkDay(jours[new Date().getDay() - 1])?.activeDay
-    );
+    setDeliveryDate(checkDay(jours[new Date().getDay() - 1])?.activeDay);
 
     // Frais de livraison
     setDeliveryFee(deliveryFee || orderInfo?.deliveryFee || 0);
@@ -2472,8 +2493,8 @@ const ChatWindow = ({
       setDeliveryAddress(response.data.deliveryAddress || "");
       setDeliveryFee(response.data.deliveryFee || 0);
       // Date de livraison : utiliser celle de la commande ou la date du jour par défaut
-      if (response.data.deliveryDate) {
-        setDeliveryDate(response.data.deliveryDate); // Extraire seulement la date (YYYY-MM-DD)
+      if (response.data.deliveryDay) {
+        setDeliveryDate(response.data.deliveryDay); // Extraire seulement la date (YYYY-MM-DD)
       } else {
         const today = new Date();
         setDeliveryDate(today.toISOString());
@@ -2576,7 +2597,12 @@ const ChatWindow = ({
       };
 
       const response = await orderService.createOrder(orderData);
-      if (!selectedMessageForOrder) sendOrderToClient(orderData);
+
+      setCurrentOrderId(response.data?._id);
+
+      sendOrderToClient(orderData);
+      setNewOrder(orderData);
+
       // Mettre à jour le message avec l'ID de la commande
       setMessages((prev) =>
         prev.map((msg) =>
@@ -2592,10 +2618,6 @@ const ChatWindow = ({
         newMap.set(selectedMessageForOrder?.id, response.data._id);
         return newMap;
       });
-
-      // Mettre à jour le tags
-      // const tagId = tags.find((t)=>t.name.toLowerCase()==orderData.deliveryDate.toLowerCase())?.id
-      // if (tagId) onTagConversation(conversation.id, tagId)
 
       toast({
         title: "Succès",
@@ -2624,7 +2646,9 @@ const ChatWindow = ({
   };
 
   // Fonction pour envoyé la commande créer au client
-  const sendOrderToClient = async (order: CreateOrderRequest) => {
+  const sendOrderToClient = async (
+    order: CreateOrderRequest | UpdateOrderRequest
+  ) => {
     const lines: string[] = [];
 
     // Ligne 1: Adresse
@@ -2655,7 +2679,9 @@ const ChatWindow = ({
     }
 
     // Ligne 3: Montant total
-    lines.push(order.total + (order.deliveryFee?" + "+order.deliveryFee:"")+"F");
+    lines.push(
+      order.total + (order.deliveryFee ? " + " + order.deliveryFee : "") + "F"
+    );
 
     // Ligne 4: Numéros de téléphone
     const phones: string[] = [];
@@ -2697,6 +2723,7 @@ const ChatWindow = ({
       });
       return;
     }
+    setCurrentOrderId(currentOrder._id);
 
     setIsUpdatingOrder(true);
     try {
@@ -2730,6 +2757,9 @@ const ChatWindow = ({
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
+
+      sendOrderToClient(updateData);
+      setNewOrder(updateData);
 
       toast({
         title: "Succès",
@@ -3927,10 +3957,15 @@ const ChatWindow = ({
       </Dialog>
 
       {/* Dialog pour créer/modifier une commande */}
-      <Dialog open={orderDialogOpen} onOpenChange={()=>{setOrderDialogOpen(false);}}>
+      <Dialog
+        open={orderDialogOpen}
+        onOpenChange={() => {
+          setOrderDialogOpen(false);
+        }}
+      >
         <DialogContent
           className={`max-w-2xl ${
-            isMobile ? "h-[100vh]" : "h-[90vh]"
+            isMobile ? "max-h-[95vh]" : "h-[90vh]"
           } overflow-y-auto`}
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
@@ -3996,7 +4031,10 @@ const ChatWindow = ({
                           className="flex items-center justify-between p-2 border rounded"
                         >
                           <div className="flex-1">
-                            <p className="font-medium">{product.name + (product.code ?` (${product.code})`:"")}</p>
+                            <p className="font-medium">
+                              {product.name +
+                                (product.code ? ` (${product.code})` : "")}
+                            </p>
                             <p className="text-sm text-muted-foreground">
                               {product.price || 0} FCFA
                             </p>
@@ -4113,7 +4151,12 @@ const ChatWindow = ({
                   <SelectContent className="w-full">
                     {jours.map((jour) => (
                       <SelectItem value={jour} key={jour}>
-                        {(checkDay(jour).hour > 19 || checkDay(jour).hour < 6) && checkDay(jour).activeDay.toLowerCase() === jour.toLocaleLowerCase()  ? "Demain": jour }
+                        {(checkDay(jour).hour > 19 ||
+                          checkDay(jour).hour < 6) &&
+                        checkDay(jour).activeDay.toLowerCase() ===
+                          jour.toLocaleLowerCase()
+                          ? "Demain"
+                          : jour}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -4214,9 +4257,16 @@ const MessageCircleIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
-
 export const checkDay = (day) => {
-  const days = ["Dimanche","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"];
+  const days = [
+    "Dimanche",
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+  ];
 
   const now = new Date();
   const currentIndex = now.getDay(); // Jour réel du calendrier
@@ -4235,7 +4285,7 @@ export const checkDay = (day) => {
     // MAIS entre minuit et 6h → demain = le même jour qu’hier appelait “demain”
     if (hour < 6) {
       // On utilise le currentIndex comme "demain"
-      activeIndex = currentIndex; 
+      activeIndex = currentIndex;
     } else {
       // On est entre 20h et minuit → demain = demain du calendrier
       activeIndex = calendarTomorrow;
@@ -4245,14 +4295,14 @@ export const checkDay = (day) => {
   const activeDay = days[activeIndex];
 
   // Jour passé en paramètre correspond-il au jour actif ?
-  const isToday = activeDay.toLowerCase() === day.toLowerCase() && hour >= 6 && hour < 20;
+  const isToday =
+    activeDay.toLowerCase() === day.toLowerCase() && hour >= 6 && hour < 20;
 
   return {
     result: isToday,
     activeDay, // le jour considéré comme "aujourd'hui" selon TA logique
-    hour
+    hour,
   };
 };
-
 
 export default ChatWindow;

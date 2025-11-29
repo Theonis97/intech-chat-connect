@@ -506,18 +506,19 @@ const ConversationList = ({
                         <div className="flex flex-wrap gap-1 mt-2">
                           {conversation.tags.map((tagName) => {
                             const tag = tags.find((t) => t.name === tagName);
-                            return (
-                              <Badge
-                                key={tagName}
-                                className="text-xs"
-                                style={{
-                                  backgroundColor: tag?.color || "#4ECDC4",
-                                  color: "white",
-                                }}
-                              >
-                                {tagName}
-                              </Badge>
-                            );
+                            if (tag)
+                              return (
+                                <Badge
+                                  key={tagName}
+                                  className="text-xs"
+                                  style={{
+                                    backgroundColor: tag?.color || "#4ECDC4",
+                                    color: "white",
+                                  }}
+                                >
+                                  {tagName}
+                                </Badge>
+                              );
                           })}
                         </div>
                       )}

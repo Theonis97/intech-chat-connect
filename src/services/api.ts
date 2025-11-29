@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "https://intechgabon.com";
+const API_BASE_URL = "http://localhost:3003";
 
 export interface WhatsAppAccount {
   _id: string;
@@ -34,6 +34,7 @@ export interface OrderItem {
 }
 
 export interface Order {
+  deliveryDay?: string;
   secondPhone?: string;
   orderNote?: string;
   productsInfo: string;
@@ -211,9 +212,11 @@ export interface CreateMessageRequest {
   token?: string; // Token du compte WhatsApp pour accéder au média
   mimeType?: string; // Type MIME du média
   replyTo?: unknown;
+  orderId?: string
 }
 
 export interface Message {
+  orderId?: string;
   replyTo: {
     id: string;
     text: string;
@@ -838,6 +841,10 @@ export const messageService = {
     }
     if (data.replyTo) {
       formData.append("replyTo", JSON.stringify(data.replyTo));
+    }
+
+    if (data.orderId) {
+      formData.append("orderId", data.orderId);
     }
 
     const response = await apiClient.post<{ data: Message }>(
