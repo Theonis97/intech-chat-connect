@@ -923,7 +923,7 @@ const ChatWindow = ({
     // Exemple: "Tazer 801", "Duo Totebag"
     // -----------------------------
     const productCandidates = lines.filter((line) => {
-      const lower = line.toLowerCase();
+      const lower = line?.toLowerCase();
       return !phonePattern.test(lower) && !pricePattern.test(lower);
     });
 
@@ -2356,7 +2356,7 @@ const ChatWindow = ({
       mediaRecorderRef.current?.mimeType ||
       blobToSend.type ||
       ""
-    ).toLowerCase();
+    )?.toLowerCase();
 
     const createFileFromBlob = (type: string, extension: string) =>
       new File([blobToSend], `voice-message-${Date.now()}.${extension}`, {
@@ -4242,8 +4242,8 @@ const ChatWindow = ({
                   {products
                     .filter((product) =>
                       product.name
-                        .toLowerCase()
-                        .includes(productSearchQuery.toLowerCase())
+                        ?.toLowerCase()
+                        .includes(productSearchQuery?.toLowerCase())
                     )
                     .sort(
                       (a, b) =>
@@ -4435,7 +4435,7 @@ const ChatWindow = ({
                       <SelectItem value={jour} key={jour}>
                         {(checkDay(jour).hour > 19 ||
                           checkDay(jour).hour < 6) &&
-                        checkDay(jour).activeDay.toLowerCase() ===
+                        checkDay(jour).activeDay?.toLowerCase() ===
                           jour.toLocaleLowerCase()
                           ? "Demain"
                           : jour}
@@ -4578,7 +4578,7 @@ export const checkDay = (day) => {
 
   // Jour passé en paramètre correspond-il au jour actif ?
   const isToday =
-    activeDay.toLowerCase() === day.toLowerCase() && hour >= 6 && hour < 20;
+    activeDay?.toLowerCase() === day?.toLowerCase() && hour >= 6 && hour < 20;
 
   return {
     result: isToday,

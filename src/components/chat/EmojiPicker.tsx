@@ -110,7 +110,7 @@ const EmojiPicker = ({ onEmojiSelect }: EmojiPickerProps) => {
   const filteredEmojis = useMemo(() => {
     if (!searchQuery.trim()) return null;
 
-    const query = searchQuery.toLowerCase();
+    const query = searchQuery?.toLowerCase();
     const allEmojis: Array<{ emoji: string; category: string }> = [];
 
     Object.entries(emojiCategories).forEach(([key, category]) => {
