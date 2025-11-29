@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "http://localhost:3003";
+const API_BASE_URL = "https://intechgabon.com";
 
 export interface WhatsAppAccount {
   _id: string;
@@ -14,6 +14,11 @@ export interface WhatsAppAccount {
   updatedAt?: string;
 }
 
+export interface MediaResponse {
+  mediaId: string;
+  mime_type?: string;
+  file_size?: number;
+}
 export interface Product {
   min_price: string;
   _id: string;
@@ -25,12 +30,19 @@ export interface Product {
   code?: string;
   createdAt?: string;
   updatedAt?: string;
+  responses?: ResponseItem[];
 }
 
 export interface OrderItem {
   product: string | Product;
   quantity: number;
   price: number;
+}
+
+export interface ResponseItem {
+  image: string;
+  value: string;
+  code?: string;
 }
 
 export interface Order {
@@ -854,6 +866,27 @@ export const messageService = {
 
     return response.data.data;
   },
+
+   /**
+   * Récupère un média via l'URL sécurisée
+   */
+   async getMedia(
+    imageUrl: string,
+    phoneId: string,
+    token: string
+  ): Promise<MediaResponse> {
+    const params: Record<string, string | number> = {
+      imageUrl,
+      phoneId,
+      token,
+    };
+
+    const response = await apiClient.get<MediaResponse>("/api/whatsapp/media/", {
+      params,
+    });
+
+    return response.data;
+  },
 };
 
 /**
@@ -863,12 +896,19 @@ export const productService = {
   /**
    * Récupère la liste des produits par IDs de boutiques
    */
-  async getProducts(shopIds: string[]): Promise<{ data: Product[] }> {
+  async getProducts(
+    shopIds: string[],
+    isCatalog?: boolean
+  ): Promise<{ data: Product[] }> {
     const shopIdsParam = shopIds.join(",");
+    const params: Record<string, string> = {
+      shops: shopIdsParam,
+    };
+    if (isCatalog) {
+      params.isCatalog = "1";
+    }
     const response = await apiClient.get<{ data: Product[] }>("/api/product/", {
-      params: {
-        shops: shopIdsParam,
-      },
+      params,
     });
     return response.data;
   },

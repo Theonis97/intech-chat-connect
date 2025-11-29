@@ -877,6 +877,44 @@ const Chat = () => {
     }
   };
 
+  const uppdateConversationLastProduct= async (id, lastProduct:string) => {
+    // Trouver la conversation sélectionnée
+    const selectedConv = conversations.find((conv) => conv.id === id);
+
+    // Si la conversation a des messages non lus ou si le statut est "closed", appeler l'API
+    if (
+      selectedConv 
+    ) {
+      try {
+        await conversationService.updateConversation(id, {
+          lastProduct: lastProduct,
+        });
+      } catch (error) {
+        console.error(
+          "Erreur lors de la mise à jour de la conversation:",
+          error
+        );
+        // Continuer quand même avec la mise à jour locale
+      }
+    }
+
+    // Remettre le compteur de non lus à 0 et le statut à "open" dans l'état local
+    setConversations((prev) =>
+      prev.map((conv) =>
+        conv.id === id
+          ? { ...conv, lastProduct }
+          : conv
+      )
+    );
+
+    // Mettre à jour le cache
+    if (id) {
+      cacheService.updateCachedConversation(id, {
+        lastProduct
+      });
+    }
+  }
+
   // Sur mobile, afficher soit la liste soit la conversation, pas les deux
   // Sur desktop, afficher les deux côte à côte
   const showConversationList = !isMobile || !selectedConversation;
@@ -971,6 +1009,7 @@ const Chat = () => {
           isMobile={isMobile}
           onOrderCreated={handleOrderCreated}
           onNewConversationFromSocket={handleNewConversationFromSocket}
+          uppdateConversationLastProduct={uppdateConversationLastProduct}
         />
       )}
 

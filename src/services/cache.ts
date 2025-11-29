@@ -7,6 +7,7 @@ interface CachedConversation {
   name: string;
   phone: string;
   lastMessage: string;
+  lastProduct?: string;
   timestamp: string;
   unread: number;
   status: "open" | "closed";

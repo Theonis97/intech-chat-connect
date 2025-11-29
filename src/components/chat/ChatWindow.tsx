@@ -32,6 +32,7 @@ import {
   Reply,
   CornerDownRight,
   Copy,
+  Package,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -94,6 +95,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import EmojiPicker from "@/components/chat/EmojiPicker";
+import CatalogPicker from "@/components/chat/CatalogPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
 import Fuse from "fuse.js";
 import {
@@ -107,12 +109,20 @@ import {
 interface ChatWindowProps {
   conversation?: Conversation;
   tags: Tag[];
-  onTagConversation: (conversationId: string, tagId: string, isSent?:boolean) => void;
+  onTagConversation: (
+    conversationId: string,
+    tagId: string,
+    isSent?: boolean
+  ) => void;
   onDeleteConversation: (conversationId: string) => void;
   onBack?: () => void;
   isMobile?: boolean;
   onOrderCreated?: () => void;
   onNewConversationFromSocket?: (socketMessage: SocketMessage) => void;
+  uppdateConversationLastProduct?: (
+    conversationId: string,
+    lastProductId: string
+  ) => void;
 }
 
 interface Message {
@@ -779,6 +789,7 @@ const ChatWindow = ({
   isMobile,
   onOrderCreated,
   onNewConversationFromSocket,
+  uppdateConversationLastProduct,
 }: ChatWindowProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState("");
@@ -791,6 +802,7 @@ const ChatWindow = ({
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
+  const [isCatalogPickerOpen, setIsCatalogPickerOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState<{
     src: string;
     index: number;
@@ -844,7 +856,7 @@ const ChatWindow = ({
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [orderItems, setOrderItems] = useState<
-    Array<{ product: string; quantity: number; price: number }>
+    Array<{ product: string; quantity: number; price: number, code?:string}>
   >([]);
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryFee, setDeliveryFee] = useState(0);
@@ -1291,7 +1303,6 @@ const ChatWindow = ({
     };
   }, []);
 
-
   const getProducts = async () => {
     // Charger les produits
     const account = getActiveAccount();
@@ -1724,7 +1735,7 @@ const ChatWindow = ({
       sender: "user",
       timestamp,
       status: "sending",
-      orderId: currentOrderId||"",
+      orderId: currentOrderId || "",
       attachments: attachments.length > 0 ? [...attachments] : undefined,
       userName: currentUser?.name,
       isAssistant: false,
@@ -1945,6 +1956,187 @@ const ChatWindow = ({
     setTimeout(() => {
       textareaRef.current?.focus();
     }, 0);
+  };
+
+  // Gérer la sélection d'un produit du catalogue
+  const handleProductSelect = async (product: Product, isCatalog = false) => {
+    if (!conversation) return;
+
+    const account = getActiveAccount();
+    if (!account || !account.token || !account.phone_id) {
+      toast({
+        title: "Erreur",
+        description: "Compte WhatsApp non disponible",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsCatalogPickerOpen(false);
+
+    try {
+      for (const [index, response] of (product.responses || []).entries()) {
+        // Créer un message avec les informations du produit
+        const productMessage = response.value;
+
+        // Normaliser le numéro de téléphone
+        const normalizedPhone = conversation.phone
+          .replace(/\s+/g, "")
+          .replace(/^\+/, "");
+        let graphResponse = null;
+        let mediaId: string | undefined;
+
+        const messageId = `temp-${Date.now()}`;
+        const user = getCurrentUser();
+        if (!user) return;
+
+        // Créer le message dans l'interface
+        const newMessage: Message = {
+          id: messageId,
+          text: productMessage,
+          sender: "user",
+          attachments: response.image
+            ? [
+                {
+                  id: response.image || "",
+                  url: response.image || "",
+                  type: "image",
+                },
+              ]
+            : [],
+          code:
+            response.code ||
+            (index == product.responses.length - 1 && product.code
+              ? product.code
+              : "") ||
+            "",
+          timestamp: new Date().toLocaleTimeString("fr-FR", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          userName: user.name,
+          status: "sending",
+        };
+
+        setMessages((prev) => [...prev, newMessage]);
+
+        if (response.image) {
+          const mediaResponse = await messageService.getMedia(
+            response.image,
+            account.phone_id,
+            account.token
+          );
+          mediaId = mediaResponse.mediaId;
+          graphResponse = await facebookGraphService.sendMediaMessage(
+            account.phone_id,
+            account.token,
+            normalizedPhone,
+            mediaId,
+            "image",
+            productMessage
+          );
+        } else {
+          graphResponse = await facebookGraphService.sendTextMessage(
+            account.phone_id,
+            account.token,
+            normalizedPhone,
+            productMessage
+          );
+        }
+
+        // Sauvegarder le message dans la base de données
+        const savedMessage = await messageService.createMessage({
+          conversation: conversation.id,
+          messageId: graphResponse.messages[0].id,
+          content: productMessage,
+          mediaUrl: response.image || "",
+          code:
+            response.code ||
+            (index == product.responses.length - 1 && product.code
+              ? product.code
+              : "") ||
+            "",
+          type: response.image ? "image" : "text",
+          user: user._id,
+          sender: "user",
+          token: account.token,
+        });
+
+        // Mettre à jour le message avec le statut "sent"
+        setMessages((prev) =>
+          prev.map((msg) => {
+            if (msg.id === messageId) {
+              const updatedMessage = {
+                ...msg,
+                id: savedMessage._id,
+                status: "sent" as const,
+                user: user,
+              };
+              if (conversation?.id) {
+                cacheService.addMessageToCache(conversation.id, updatedMessage);
+              }
+              return updatedMessage;
+            }
+            return msg;
+          })
+        );
+
+        if (!isCatalog && product) {
+          uppdateConversationLastProduct(conversation.id, product._id);
+        }
+      }
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Erreur lors de l'envoi du produit";
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Gérer l'envoi de tout le catalogue
+  const handleSendAllCatalog = async (catalogProducts: Product[]) => {
+    if (!conversation || catalogProducts.length === 0) return;
+
+    const account = getActiveAccount();
+    if (!account || !account.token || !account.phone_id) {
+      toast({
+        title: "Erreur",
+        description: "Compte WhatsApp non disponible",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsCatalogPickerOpen(false);
+
+    try {
+      const user = getCurrentUser();
+      if (!user) return;
+      // Envoyer chaque produit comme un message séparé
+      for (const product of catalogProducts) {
+        await handleProductSelect(product, true);
+      }
+
+      toast({
+        title: "Succès",
+        description: `Catalogue envoyé (${catalogProducts.length} produits)`,
+      });
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : "Erreur lors de l'envoi du catalogue";
+      toast({
+        title: "Erreur",
+        description: errorMessage,
+        variant: "destructive",
+      });
+    }
   };
 
   // Fonction pour extraire les URLs d'un texte
@@ -2430,6 +2622,7 @@ const ChatWindow = ({
                 product: product._id,
                 price: parseInt(product.min_price || "0"),
                 quantity: 1,
+                code: product.code
               },
             ]
       );
@@ -2575,7 +2768,7 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
-          code: product.code,
+          code: item.code || product.code,
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
@@ -2738,7 +2931,7 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
-          code: product?.code,
+          code: item.code||product?.code,
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
@@ -3714,7 +3907,7 @@ const ChatWindow = ({
 
         <div className="p-2 flex items-end gap-2">
           {/* Sélecteur d'emojis */}
-          <Popover open={isEmojiPickerOpen} onOpenChange={setIsEmojiPickerOpen}>
+          {/* <Popover open={isEmojiPickerOpen} onOpenChange={setIsEmojiPickerOpen}>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
@@ -3732,7 +3925,42 @@ const ChatWindow = ({
             >
               <EmojiPicker onEmojiSelect={handleEmojiSelect} />
             </PopoverContent>
-          </Popover>
+          </Popover> */}
+
+          {/* Sélecteur de catalogue */}
+          {(() => {
+            const account = getActiveAccount();
+            const shopIds = account?.shops || [];
+            if (shopIds.length === 0) return null;
+            return (
+              <Popover
+                open={isCatalogPickerOpen}
+                onOpenChange={setIsCatalogPickerOpen}
+              >
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground flex-shrink-0"
+                  >
+                    <Package className="h-5 w-5" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  side="top"
+                  align="start"
+                  sideOffset={8}
+                  className="w-[380px] p-0 h-[420px] overflow-hidden border shadow-lg rounded-lg"
+                >
+                  <CatalogPicker
+                    shopIds={shopIds}
+                    onProductSelect={handleProductSelect}
+                    onSendAllCatalog={handleSendAllCatalog}
+                  />
+                </PopoverContent>
+              </Popover>
+            );
+          })()}
 
           {/* Menu de pièces jointes */}
           <Button
@@ -3818,7 +4046,7 @@ const ChatWindow = ({
             ref={fileInputRef}
             type="file"
             accept="image/*,video/*"
-            multiple
+            // multiple
             className="hidden"
             onChange={(e) => handleFileSelect(e, "image")}
           />
@@ -4032,8 +4260,7 @@ const ChatWindow = ({
                         >
                           <div className="flex-1">
                             <p className="font-medium">
-                              {product.name +
-                                (product.code ? ` (${product.code})` : "")}
+                              {product.name}
                             </p>
                             <p className="text-sm text-muted-foreground">
                               {product.price || 0} FCFA
@@ -4089,6 +4316,7 @@ const ChatWindow = ({
                                       product: product._id,
                                       quantity: 1,
                                       price: product.price || 0,
+                                      code: product.code
                                     },
                                   ]);
                                   // Mettre à jour le total automatiquement
@@ -4100,6 +4328,56 @@ const ChatWindow = ({
                             >
                               +
                             </Button>
+                            <div className="w-[80px]">
+                            <Select
+                              onValueChange={(value) => () => {
+                                if (existingItem) {
+                                  setOrderItems((prev) =>
+                                    prev.map((item) =>
+                                      item.product === product._id
+                                        ? { ...item, code: value}
+                                        : item
+                                    )
+                                  );
+                               
+                                } else {
+                                  setOrderItems((prev) => [
+                                    ...prev,
+                                    {
+                                      product: product._id,
+                                      quantity: 0,
+                                      price: product.price || 0,
+                                      code: value
+                                    },
+                                  ]);
+                                }
+                              }}
+                              defaultValue={product.code}
+                              value={orderItems.find((item)=>item.product==product._id)?.code}
+                              
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Sélectionner le code" />
+                              </SelectTrigger>
+                              <SelectContent className="w-full">
+                                {product.code && (
+                                  <SelectItem
+                                    value={product.code}
+                                    key={product.code}
+                                  >
+                                    {product.code}
+                                  </SelectItem>
+                                )}
+                                {product.responses
+                                  ?.filter((v) => v.code)
+                                  .map((res) => (
+                                    <SelectItem value={res.code} key={res.code}>
+                                      {res.code}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                            </div>
                           </div>
                         </div>
                       );
