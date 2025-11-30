@@ -2621,6 +2621,7 @@ const ChatWindow = ({
 
     if (conversation.lastProduct && !items.length) {
       const product = products.find((v) => v._id == conversation.lastProduct);
+      if(product)
       setOrderItems(
         orderItems.length
           ? orderItems
@@ -2633,7 +2634,7 @@ const ChatWindow = ({
               },
             ]
       );
-      setOrderTotal(parseInt(product.min_price || "0"));
+      setOrderTotal(parseInt(product?.min_price || "0"));
     }
 
     setOrderDialogOpen(true);
