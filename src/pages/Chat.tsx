@@ -115,6 +115,8 @@ const Chat = () => {
   );
   const [tags, setTags] = useState<Tag[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoading1, setIsLoading1] = useState(true);
+
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -510,6 +512,7 @@ const Chat = () => {
       setSelectedConversation(
         localStorage.getItem("convId") || conversations[0].id
       );
+    setIsLoading1(false)
   }, [isMobile, conversations]);
 
   // Recherche avec debounce
@@ -532,6 +535,18 @@ const Chat = () => {
       }
     };
   }, [searchQuery, loadConversations]);
+
+  useEffect(() => {
+    const navEntries = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  
+    const navEntry = navEntries[0];
+  
+    if (navEntry?.type === "reload") {
+    if(selectedConversation) localStorage.setItem("convId", selectedConversation);
+    } else {
+      localStorage.removeItem("convId");
+    }
+  }, [selectedConversation]);
 
   const handleAddTag = async (name: string, color?: string) => {
     const accountId = getActiveAccountId();
@@ -922,15 +937,16 @@ const Chat = () => {
 
   return (
     <div className="h-screen flex overflow-hidden">
-      {showConversationList && (
+      {showConversationList && !isLoading1 && (
         <ConversationList
           conversations={filteredConversations}
           allConversations={conversations}
           selectedId={selectedConversation}
           count={ordersCount}
           onSelect={async (id) => {
+            localStorage.setItem("convId", id)
             setSelectedConversation(id);
-            localStorage.setItem("convId", id);
+            
             // Trouver la conversation sélectionnée
             const selectedConv = conversations.find((conv) => conv.id === id);
 
