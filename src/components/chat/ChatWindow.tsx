@@ -4334,8 +4334,10 @@ const ChatWindow = ({
                             </Button>
                             <div className="w-[80px]">
                             <Select
-                              onValueChange={(value) => () => {
+                              key={product._id}
+                              onValueChange={(value) => {
                                 if (existingItem) {
+                                
                                   setOrderItems((prev) =>
                                     prev.map((item) =>
                                       item.product === product._id
@@ -4363,7 +4365,7 @@ const ChatWindow = ({
                               <SelectTrigger>
                                 <SelectValue placeholder="Sélectionner le code" />
                               </SelectTrigger>
-                              <SelectContent className="w-full">
+                              <SelectContent  className="w-full">
                                 {product.code && (
                                   <SelectItem
                                     value={product.code}
