@@ -146,6 +146,9 @@ export interface SocketMessage {
   updatedAt: string;
   user?: string;
   conversationData?: {
+    account: {
+      _id: string
+    };
     _id: string;
     contact: {
       _id: string;

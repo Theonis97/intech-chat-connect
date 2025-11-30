@@ -1339,7 +1339,9 @@ const ChatWindow = ({
       }
       const msg = socketMessage as SocketMessage;
       console.log("✅ Message parsé - conversation:", msg);
+      const accountId = getActiveAccount()?._id;
 
+      if (!accountId || ( accountId && msg.conversationData?.account?._id != accountId)) return;
       // Si le message contient conversationData et que la conversation actuelle n'existe pas,
       // cela signifie qu'une nouvelle conversation doit être créée
       if (
