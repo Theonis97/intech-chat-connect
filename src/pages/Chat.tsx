@@ -296,7 +296,7 @@ const Chat = () => {
 
           console.log("📨 Nouveau message reçu:", msg);
           const accountId = getActiveAccountId();
-          // if (!accountId ||( accountId && msg.conversationData?.account?._id !=accountId)) return;
+          if (!accountId ||( accountId && msg.conversationData?.account?._id !=accountId)) return;
           setConversations((prev) => {
             console.log(
               "🔄 Mise à jour des conversations, nombre actuel:",
