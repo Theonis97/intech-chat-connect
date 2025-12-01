@@ -2881,7 +2881,7 @@ const ChatWindow = ({
 
     // Ligne 3: Montant total
     lines.push(
-      order.total + (order.deliveryFee ? " + " + order.deliveryFee : "") + "F"
+      order.total + "F"
     );
 
     // Ligne 4: Numéros de téléphone
