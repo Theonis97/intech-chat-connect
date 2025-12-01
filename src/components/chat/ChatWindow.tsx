@@ -1309,7 +1309,7 @@ const ChatWindow = ({
     if (account && account.shops && account.shops.length > 0) {
       setIsLoadingProducts(true);
       try {
-        const productResponse = await productService.getProducts(account.shops);
+        const productResponse = await productService.getProducts(account.shops, true);
         const allProducts = productResponse.data?.map((p) => ({
           ...p,
           price: parseInt(p.min_price || "0"),
@@ -1341,7 +1341,7 @@ const ChatWindow = ({
       console.log("✅ Message parsé - conversation:", msg);
       const accountId = getActiveAccount()?._id;
 
-      if (!accountId || ( accountId && msg.conversationData?.account?._id != accountId)) return;
+      // if (!accountId || ( accountId && msg.conversationData?.account?._id != accountId)) return;
       // Si le message contient conversationData et que la conversation actuelle n'existe pas,
       // cela signifie qu'une nouvelle conversation doit être créée
       if (
