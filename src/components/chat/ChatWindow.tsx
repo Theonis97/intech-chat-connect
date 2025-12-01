@@ -123,6 +123,7 @@ interface ChatWindowProps {
     conversationId: string,
     lastProductId: string
   ) => void;
+  showConversationList: boolean
 }
 
 interface Message {
@@ -790,6 +791,7 @@ const ChatWindow = ({
   onOrderCreated,
   onNewConversationFromSocket,
   uppdateConversationLastProduct,
+  showConversationList
 }: ChatWindowProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState("");
@@ -1208,56 +1210,58 @@ const ChatWindow = ({
 
   // Charger plus de messages anciens
   const loadMoreMessages = async () => {
-    if (!conversation || isLoadingMore || !hasMoreMessages) return;
+    if (!conversation || isLoadingMore || !hasMoreMessages || isLoadingInitial) return;
+    setTimeout(async ()=>{
+      
+        setIsLoadingMore(true);
 
-    setIsLoadingMore(true);
+        try {
+          const response = await messageService.getMessages(
+            conversation.id,
+            messagePage + 1,
+            100
+          );
 
-    try {
-      const response = await messageService.getMessages(
-        conversation.id,
-        messagePage + 1,
-        100
-      );
+          const olderMessages = response.data.map(mapAPIMessageToUI);
 
-      const olderMessages = response.data.map(mapAPIMessageToUI);
+          // Préserver la position de scroll
+          const container = messagesContainerRef.current;
+          const previousScrollHeight = container?.scrollHeight || 0;
 
-      // Préserver la position de scroll
-      const container = messagesContainerRef.current;
-      const previousScrollHeight = container?.scrollHeight || 0;
+          setMessages((prev) => [...olderMessages, ...prev]);
+          setMessagePage(response.page);
+          setHasMoreMessages(response.page < response.totalPages);
 
-      setMessages((prev) => [...olderMessages, ...prev]);
-      setMessagePage(response.page);
-      setHasMoreMessages(response.page < response.totalPages);
+          // Mettre à jour le cache avec les nouveaux messages
+          cacheService.prependMessagesToCache(
+            conversation.id,
+            olderMessages,
+            response.page,
+            response.totalPages
+          );
 
-      // Mettre à jour le cache avec les nouveaux messages
-      cacheService.prependMessagesToCache(
-        conversation.id,
-        olderMessages,
-        response.page,
-        response.totalPages
-      );
-
-      // Restaurer la position de scroll après le chargement
-      requestAnimationFrame(() => {
-        if (container) {
-          const newScrollHeight = container.scrollHeight;
-          const scrollDifference = newScrollHeight - previousScrollHeight;
-          container.scrollTop = scrollDifference;
+          // Restaurer la position de scroll après le chargement
+          requestAnimationFrame(() => {
+            if (container) {
+              const newScrollHeight = container.scrollHeight;
+              const scrollDifference = newScrollHeight - previousScrollHeight;
+              container.scrollTop = scrollDifference;
+            }
+          });
+        } catch (error) {
+          const errorMessage =
+            error instanceof Error
+              ? error.message
+              : "Une erreur est survenue lors du chargement des messages";
+          toast({
+            title: "Erreur",
+            description: errorMessage,
+            variant: "destructive",
+          });
+        } finally {
+          setIsLoadingMore(false);
         }
-      });
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error
-          ? error.message
-          : "Une erreur est survenue lors du chargement des messages";
-      toast({
-        title: "Erreur",
-        description: errorMessage,
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoadingMore(false);
-    }
+     },2000)
   };
 
   // Charger les messages quand la conversation change
@@ -1502,9 +1506,8 @@ const ChatWindow = ({
   const handleScroll = () => {
     const container = messagesContainerRef.current;
     if (!container || isLoadingMore || !hasMoreMessages) return;
-
     // Si on est proche du haut (à moins de 200px), charger plus de messages
-    if (container.scrollTop < 200) {
+    if (container.scrollTop > 50 && container.scrollTop < 200) {
       const previousScrollHeight = container.scrollHeight;
       loadMoreMessages().then(() => {
         // Préserver la position de scroll après le chargement
@@ -3018,7 +3021,7 @@ const ChatWindow = ({
     <div
       className={`${
         isMobile ? " position-fixed w-full" : "flex-1"
-      } flex flex-col bg-chat-bg`}
+      } flex flex-col bg-chat-bg `}
     >
       {/* Chat Header */}
       <div

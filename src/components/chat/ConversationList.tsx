@@ -65,6 +65,7 @@ interface ConversationListProps {
   onLoadMore?: () => void;
   orderCreatedTrigger?: number;
   count?: number;
+  showConversationList:boolean
 }
 
 const ConversationList = ({
@@ -90,6 +91,7 @@ const ConversationList = ({
   onLoadMore,
   orderCreatedTrigger,
   count,
+  showConversationList
 }: ConversationListProps) => {
   const [newTagName, setNewTagName] = useState("");
   const [selectedColor, setSelectedColor] = useState("#4ECDC4");
@@ -197,6 +199,7 @@ const ConversationList = ({
       className={`w-full ${isMobile ? "" : "md:w-96"} bg-chat-sidebar-bg ${
         isMobile ? "" : "border-r"
       } border-border flex flex-col`}
+      style={{display: !showConversationList?"none": ""}}
     >
       {/* Header */}
       <div className="bg-chat-header p-4 flex items-center justify-between">

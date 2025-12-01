@@ -105,6 +105,7 @@ const Chat = () => {
   const [selectedConversation, setSelectedConversation] = useState<
     string | null
   >(null);
+    const [currentConversation, setCurrentConversation] = useState<Conversation>(null);
   const [activeFilter, setActiveFilter] = useState<
     "all" | "unread" | "open" | "tags"
   >("all");
@@ -935,22 +936,21 @@ const Chat = () => {
   // Sur desktop, afficher les deux côte à côte
   const showConversationList = !isMobile || !selectedConversation;
   const showChatWindow = !isMobile || selectedConversation !== null;
-
   return (
     <div className="h-screen flex overflow-hidden">
-      {showConversationList && !isLoading1 && (
+      { !isLoading1 && (
         <ConversationList
           conversations={filteredConversations}
+          showConversationList={showConversationList}
           allConversations={conversations}
           selectedId={selectedConversation}
           count={ordersCount}
           onSelect={async (id) => {
             localStorage.setItem("convId", id)
             setSelectedConversation(id);
-            
             // Trouver la conversation sélectionnée
             const selectedConv = conversations.find((conv) => conv.id === id);
-
+            setCurrentConversation(selectedConv)
             // Si la conversation a des messages non lus ou si le statut est "closed", appeler l'API
             if (
               selectedConv &&
@@ -1011,11 +1011,9 @@ const Chat = () => {
           orderCreatedTrigger={orderCreatedTrigger}
         />
       )}
-      {showChatWindow && (
+      {showChatWindow && (!isMobile || (currentConversation)) && (
         <ChatWindow
-          conversation={conversations.find(
-            (c) => c.id === selectedConversation
-          )}
+          conversation={currentConversation}
           tags={tags}
           onTagConversation={handleTagConversation}
           onDeleteConversation={handleDeleteConversation}
