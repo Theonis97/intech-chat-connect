@@ -40,6 +40,7 @@ export interface OrderItem {
 }
 
 export interface ResponseItem {
+  price?: number;
   image: string;
   value: string;
   code?: string;
@@ -191,6 +192,7 @@ export interface Conversation {
 }
 
 export interface ConversationsResponse {
+  totalUnread?: number;
   data: Conversation[];
   total: number;
   page: number;

@@ -168,8 +168,8 @@ class NotificationService {
           const registration = await navigator.serviceWorker.ready;
           console.log('📢 Affichage de la notification via Service Worker');
           await registration.showNotification(title, {
-            icon: '/favicon.ico',
-            badge: '/favicon.ico',
+            icon: '/icon.png',
+            // badge: '/icon.png',
             requireInteraction: false,
             silent: false,
             ...options,
@@ -183,7 +183,7 @@ class NotificationService {
       // Fallback : notification du navigateur
       console.log('📢 Affichage de la notification via API navigateur');
       const notification = new Notification(title, {
-        icon: '/favicon.ico',
+        icon: '/icon.png',
         requireInteraction: false,
         silent: false,
         ...options,

@@ -26,6 +26,7 @@ import { cacheService } from "@/services/cache";
 import { useToast } from "@/hooks/use-toast";
 
 export interface Conversation {
+  updatedAt?: string;
   lastProduct?: string;
   id: string;
   name: string;
@@ -111,6 +112,8 @@ const Chat = () => {
   >("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [totalUnread, setTotalUnread] = useState(0);
+
   const [newConversationId, setNewConversationId] = useState<string | null>(
     null
   );
@@ -187,9 +190,10 @@ const Chat = () => {
         const response = await conversationService.getConversations(
           accountId,
           page,
-          300,
+          500,
           search
         );
+        setTotalUnread(response.totalUnread||0)
 
         const newConversations: Conversation[] = response.data.map(
           mapAPIConversationToUI
@@ -322,6 +326,7 @@ const Chat = () => {
                   unread: isFromContact && isNotSelected ? 1 : 0,
                   status: isFromContact && isNotSelected ? "closed" : "open",
                   tags: msg.conversationData.tags?.map((tag) => tag.name) || [],
+                  lastProduct: msg.conversationData.lastProduct,
                 };
 
                 // Vérifier qu'elle n'existe pas déjà (double vérification)
@@ -431,6 +436,8 @@ const Chat = () => {
             const newStatus = shouldIncrementUnread
               ? "closed"
               : conversation.status;
+
+              if(shouldIncrementUnread) setTotalUnread(totalUnread+1)
 
             const updatedConversation = {
               ...conversation,
@@ -684,6 +691,7 @@ const Chat = () => {
           unread: isFromContact && isNotSelected ? 1 : 0,
           status: isFromContact && isNotSelected ? "closed" : "open",
           tags: convData.tags?.map((tag) => tag.name) || [],
+          lastProduct: socketMessage.conversationData.lastProduct
         };
 
         console.log(
@@ -960,6 +968,7 @@ const Chat = () => {
                 await conversationService.updateConversation(id, {
                   unreadCount: 0,
                   status: "open",
+                  updatedAt: selectedConv.updatedAt
                 });
               } catch (error) {
                 console.error(
@@ -969,6 +978,8 @@ const Chat = () => {
                 // Continuer quand même avec la mise à jour locale
               }
             }
+
+            setTotalUnread(totalUnread>0?totalUnread-1:totalUnread)
 
             // Remettre le compteur de non lus à 0 et le statut à "open" dans l'état local
             setConversations((prev) =>
@@ -1009,6 +1020,8 @@ const Chat = () => {
           hasMore={hasMore}
           onLoadMore={handleLoadMore}
           orderCreatedTrigger={orderCreatedTrigger}
+          totalUnread={totalUnread}
+          setTotalUnread={(val:number)=>setTotalUnread(val)}
         />
       )}
       {showChatWindow && (!isMobile || (currentConversation)) && (

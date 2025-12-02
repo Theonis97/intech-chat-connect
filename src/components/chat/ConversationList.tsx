@@ -65,7 +65,9 @@ interface ConversationListProps {
   onLoadMore?: () => void;
   orderCreatedTrigger?: number;
   count?: number;
-  showConversationList:boolean
+  showConversationList:boolean,
+  totalUnread:number,
+  setTotalUnread: (val:number) => void;
 }
 
 const ConversationList = ({
@@ -91,7 +93,9 @@ const ConversationList = ({
   onLoadMore,
   orderCreatedTrigger,
   count,
-  showConversationList
+  showConversationList,
+  totalUnread,
+  setTotalUnread
 }: ConversationListProps) => {
   const [newTagName, setNewTagName] = useState("");
   const [selectedColor, setSelectedColor] = useState("#4ECDC4");
@@ -176,7 +180,7 @@ const ConversationList = ({
 
   const filters = [
     { id: "all" as const, label: "Toutes" },
-    { id: "unread" as const, label: `Non lus (${unreadCount})` },
+    { id: "unread" as const, label: `Non lus (${unreadCount>totalUnread?unreadCount:totalUnread})` },
     // { id: "open" as const, label: `Ouvert (${openCount})` },
     { id: "tags" as const, label: "Étiquettes" },
   ];

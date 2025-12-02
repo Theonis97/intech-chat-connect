@@ -26,7 +26,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { orderService, Order } from "@/services/api";
 import { authService } from "@/services/api";
 import { useToast } from "@/hooks/use-toast";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface OrderListSheetProps {
   open: boolean;
@@ -40,7 +46,15 @@ const OrderListSheet = ({
   onSelectOrder,
 }: OrderListSheetProps) => {
   const { toast } = useToast();
-  const jours = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+  const jours = [
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+    "Dimanche",
+  ];
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -56,6 +70,10 @@ const OrderListSheet = ({
   const [totalOrders, setTotalOrders] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const currentPageRef = useRef(1);
+  const hasMoreRef = useRef(true);
+  const isFetchingRef = useRef(false);
+  const currentRefDelivery = useRef(deliveryDate);
 
   // Récupérer le compte actif
   const getActiveAccount = () => {
@@ -72,67 +90,78 @@ const OrderListSheet = ({
   };
 
   // Charger les commandes
-  const loadOrders = useCallback(
-    async (page: number = 1, append: boolean = false) => {
-      const account = getActiveAccount();
-      if (!account || !account._id) {
-        toast({
-          title: "Erreur",
-          description: "Aucun compte WhatsApp actif trouvé",
-          variant: "destructive",
-        });
-        return;
-      }
+const loadOrders = useCallback(async (page: number = 1, append: boolean = false) => {
+  if (!hasMoreRef.current) return;
+  if (isFetchingRef.current) return;
 
-      if (page === 1) {
-        setIsLoading(true);
-      } else {
-        setIsLoadingMore(true);
-      }
+  isFetchingRef.current = true;
 
-      try {
-        const response = await orderService.getOrders({
-          account: account._id,
-          deliveryDate: deliveryDate || undefined,
-          q: searchQuery || undefined,
-          page,
-          limit: 20,
-        });
+  const account = getActiveAccount();
+  if (!account || !account._id) return;
 
-        if (append) {
-          setOrders((prev) => [...prev, ...response.data]);
-        } else {
-          setOrders(response.data);
-        }
+  if (page === 1) setIsLoading(true);
+  else setIsLoadingMore(true);
 
-        setCurrentPage(response.page);
-        setHasMore(response.page < response.totalPages);
-        setTotalOrders(response.total);
-      } catch (error) {
-        toast({
-          title: "Erreur",
-          description:
-            error instanceof Error
-              ? error.message
-              : "Impossible de charger les commandes",
-          variant: "destructive",
-        });
-      } finally {
-        setIsLoading(false);
-        setIsLoadingMore(false);
-      }
-    },
-    [deliveryDate, searchQuery, toast]
-  );
+  try {
+    const response = await orderService.getOrders({
+      account: account._id,
+      deliveryDate: currentRefDelivery.current || deliveryDate,
+      q: searchQuery || undefined,
+      page,
+      limit: 20,
+    });
+
+    if (append) {
+      setOrders((prev) => [...prev, ...response.data]);
+    } else {
+      setOrders(response.data);
+    }
+
+    setCurrentPage(response.page);
+
+    const more = response.page < response.totalPages;
+    setTotalOrders(response.total)
+    setHasMore(more);
+    hasMoreRef.current = more;
+    currentPageRef.current = response.page
+  } finally {
+    isFetchingRef.current = false;
+    setIsLoading(false);
+    setIsLoadingMore(false);
+  }
+}, [deliveryDate, searchQuery]);
+
+
+const handleScroll = () => {
+  if (!hasMoreRef.current) return;
+  if (isFetchingRef.current) return;
+
+  const container = scrollContainerRef.current;
+  if (!container) return;
+
+  const { scrollTop, clientHeight, scrollHeight } = container;
+
+  if (scrollHeight - scrollTop - clientHeight < 200) {
+    loadOrders(currentPageRef.current + 1, true);
+  }
+};
+
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+    hasMoreRef.current = hasMore;
+  }, [currentPage, hasMore]);
 
   // Charger les commandes au montage et quand les filtres changent
   useEffect(() => {
     if (open) {
       setCurrentPage(1);
+      currentPageRef.current = 1;
+      currentRefDelivery.current = deliveryDate;
+      hasMoreRef.current = true
       setHasMore(true);
       loadOrders(1, false);
     }
-  }, [open, deliveryDate, loadOrders]);
+  }, [open, deliveryDate]);
 
   // Recherche avec debounce
   useEffect(() => {
@@ -143,7 +172,6 @@ const OrderListSheet = ({
     searchTimeoutRef.current = setTimeout(() => {
       setCurrentPage(1);
       setHasMore(true);
-      if(searchQuery)
       loadOrders(1, false);
     }, 500);
 
@@ -156,21 +184,12 @@ const OrderListSheet = ({
 
   // Gérer le scroll infini
   useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container || !hasMore || isLoadingMore) return;
+  const container = scrollContainerRef.current;
+  if (!container) return;
 
-    const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = container;
-      const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
-
-      if (isNearBottom && hasMore) {
-        loadOrders(currentPage + 1, true);
-      }
-    };
-
-    container.addEventListener("scroll", handleScroll);
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, [hasMore, isLoadingMore, currentPage, loadOrders]);
+  container.addEventListener("scroll", handleScroll);
+  return () => container.removeEventListener("scroll", handleScroll);
+}, [handleScroll]);
 
   // Formater le montant
   const formatAmount = (amount: number) => {
@@ -319,17 +338,25 @@ const OrderListSheet = ({
 
               {/* Date de livraison */}
               <div className="relative flex-1">
-                <Select onValueChange={(value) => setDeliveryDate(value)} value={deliveryDate}>
+                <Select
+                  onValueChange={(value) => {
+                    setDeliveryDate(value);
+                    setCurrentPage(1);
+                    currentPageRef.current = 1;
+                  }}
+                  value={deliveryDate}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Sélectionner un jour" />
                   </SelectTrigger>
-                  <SelectContent className="w-full" >
+                  <SelectContent className="w-full">
                     {jours.map((jour) => (
-                      <SelectItem value={jour} key={jour}>{jour}</SelectItem>
+                      <SelectItem value={jour} key={jour}>
+                        {jour}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              
               </div>
             </div>
 

@@ -123,7 +123,6 @@ interface ChatWindowProps {
     conversationId: string,
     lastProductId: string
   ) => void;
-  showConversationList: boolean
 }
 
 interface Message {
@@ -791,7 +790,6 @@ const ChatWindow = ({
   onOrderCreated,
   onNewConversationFromSocket,
   uppdateConversationLastProduct,
-  showConversationList
 }: ChatWindowProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState("");
@@ -3962,6 +3960,7 @@ const ChatWindow = ({
                   align="start"
                   sideOffset={8}
                   className="w-[380px] p-0 h-[420px] overflow-hidden border shadow-lg rounded-lg"
+                  onOpenAutoFocus={(e) => e.preventDefault()}
                 >
                   <CatalogPicker
                     shopIds={shopIds}
@@ -4347,7 +4346,7 @@ const ChatWindow = ({
                                   setOrderItems((prev) =>
                                     prev.map((item) =>
                                       item.product === product._id
-                                        ? { ...item, code: value}
+                                        ? { ...item, price: product.responses?.find((v)=>v.code==value)?.price||product.price||0, code: value}
                                         : item
                                     )
                                   );
@@ -4358,8 +4357,8 @@ const ChatWindow = ({
                                     {
                                       product: product._id,
                                       quantity: 0,
-                                      price: product.price || 0,
-                                      code: value
+                                      code: value,
+                                      price: product.responses?.find((v)=>v.code==value)?.price||product.price||0,
                                     },
                                   ]);
                                 }
