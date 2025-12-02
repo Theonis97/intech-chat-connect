@@ -4346,7 +4346,7 @@ const ChatWindow = ({
                                   setOrderItems((prev) =>
                                     prev.map((item) =>
                                       item.product === product._id
-                                        ? { ...item, price: product.responses?.find((v)=>v.code==value)?.price||product.price||0, code: value}
+                                        ? { ...item, price: (product.responses?.find((v)=>v.code==value)?.price||product.price||0), code: value}
                                         : item
                                     )
                                   );
@@ -4358,7 +4358,7 @@ const ChatWindow = ({
                                       product: product._id,
                                       quantity: 0,
                                       code: value,
-                                      price: product.responses?.find((v)=>v.code==value)?.price||product.price||0,
+                                      price: (product.responses?.find((v)=>v.code==value)?.price||product.price||0),
                                     },
                                   ]);
                                 }
@@ -4380,7 +4380,7 @@ const ChatWindow = ({
                                   </SelectItem>
                                 )}
                                 {product.responses
-                                  ?.filter((v) => v.code)
+                                  ?.filter((v) => v.code && v.code!=product.code)
                                   .map((res) => (
                                     <SelectItem value={res.code} key={res.code}>
                                       {res.code}
