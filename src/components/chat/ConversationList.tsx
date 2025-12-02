@@ -389,7 +389,7 @@ const ConversationList = ({
                     <div
                       key={tag.id}
                       onClick={() => onSelectTag(tag.id)}
-                      className={`p-3 flex items-center justify-between cursor-pointer rounded-lg hover:bg-chat-sidebar-hover transition-colors ${
+                      className={`p-3  flex items-center justify-between cursor-pointer rounded-lg hover:bg-chat-sidebar-hover transition-colors ${
                         selectedTag === tag.id ? "bg-chat-sidebar-hover" : ""
                       }`}
                     >
@@ -455,7 +455,8 @@ const ConversationList = ({
                 <p>Aucune conversation</p>
               </div>
             ) : (
-              <>
+              <div className="space-y-1 flex flex-col">
+
                 {conversations.map((conversation) => (
                   <div
                     key={conversation.id}
@@ -538,7 +539,7 @@ const ConversationList = ({
                     <p></p>
                   </div>
                 )}
-              </>
+              </div>
             )}
           </>
         )}

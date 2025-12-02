@@ -343,8 +343,8 @@ const OrderListSheet = ({
           </div>
 
           {/* Liste des commandes */}
-          <ScrollArea className="flex-1" ref={scrollContainerRef}>
-            <div className="p-4 space-y-3">
+          <div className="p-4 flex-1 overflow-y-auto" ref={scrollContainerRef}>
+            <div className=" space-y-3">
               {isLoading ? (
                 <div className="flex items-center justify-center py-8">
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -507,7 +507,7 @@ const OrderListSheet = ({
                 </>
               )}
             </div>
-          </ScrollArea>
+          </div>
         </div>
       </SheetContent>
     </Sheet>
