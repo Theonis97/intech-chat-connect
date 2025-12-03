@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { checkDay } from "./ChatWindow";
 
 interface OrderListSheetProps {
   open: boolean;
@@ -62,8 +63,8 @@ const OrderListSheet = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [deliveryDate, setDeliveryDate] = useState(() => {
     // Date du jour par défaut au format YYYY-MM-DD
-    const today = new Date();
-    return jours[today.getDay() - 1];
+    const today = checkDay(jours[new Date().getDay() - 1]);
+    return today.activeDay;
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -255,11 +256,12 @@ const handleScroll = () => {
           quantity: number;
           price: number;
           total: number;
+          code?: string;
         }>;
 
         if (products && products.length > 0) {
           const productsLine = products
-            .map((p) => `${p.quantity} ${p.productName}`)
+            .map((p) => `${p.quantity} ${p.productName} ${p.code ? `- ${p.code}` : ""}`)
             .join(" + ");
           lines.push(productsLine);
         }
@@ -352,7 +354,12 @@ const handleScroll = () => {
                   <SelectContent className="w-full">
                     {jours.map((jour) => (
                       <SelectItem value={jour} key={jour}>
-                        {jour}
+                        {(checkDay(jour).hour > 17 ||
+                          checkDay(jour).hour < 6) &&
+                        checkDay(jour).activeDay?.toLowerCase() ===
+                          jour.toLowerCase()
+                          ? "Demain"
+                          : jour}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -462,6 +469,7 @@ const handleScroll = () => {
                               const products = JSON.parse(
                                 order.productsInfo
                               ) as Array<{
+                                code?: string;
                                 productId: string;
                                 productName: string;
                                 quantity: number;
@@ -486,7 +494,7 @@ const handleScroll = () => {
                                         >
                                           <div className="flex-1">
                                             <span className="text-muted-foreground">
-                                              {product.productName}
+                                              {product.productName} {product.code ? `-${product.code}` : ""}
                                             </span>
                                             <span className="text-muted-foreground ml-2">
                                               x{product.quantity}

@@ -4465,7 +4465,7 @@ const ChatWindow = ({
                   <SelectContent className="w-full">
                     {jours.map((jour) => (
                       <SelectItem value={jour} key={jour}>
-                        {(checkDay(jour).hour > 19 ||
+                        {(checkDay(jour).hour > 17 ||
                           checkDay(jour).hour < 6) &&
                         checkDay(jour).activeDay?.toLowerCase() ===
                           jour.toLocaleLowerCase()
@@ -4588,7 +4588,7 @@ export const checkDay = (day) => {
   // ---- Déterminer le jour actif selon ta logique ----
   let activeIndex;
 
-  if (hour >= 6 && hour < 20) {
+  if (hour >= 6 && hour < 18) {
     // De 6h à 20h → jour normal
     activeIndex = currentIndex;
   } else {
@@ -4610,7 +4610,7 @@ export const checkDay = (day) => {
 
   // Jour passé en paramètre correspond-il au jour actif ?
   const isToday =
-    activeDay?.toLowerCase() === day?.toLowerCase() && hour >= 6 && hour < 20;
+    activeDay?.toLowerCase() === day?.toLowerCase() && hour >= 6 && hour < 18;
 
   return {
     result: isToday,
