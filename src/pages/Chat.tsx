@@ -966,6 +966,8 @@ const Chat = () => {
               selectedConv &&
               (selectedConv.unread > 0 || selectedConv.status === "closed")
             ) {
+              setTotalUnread(totalUnread > 0 ? totalUnread - 1 : totalUnread);
+
               try {
                 await conversationService.updateConversation(id, {
                   unreadCount: 0,
@@ -980,9 +982,6 @@ const Chat = () => {
                 // Continuer quand même avec la mise à jour locale
               }
             }
-
-            setTotalUnread(totalUnread > 0 ? totalUnread - 1 : totalUnread);
-
             // Remettre le compteur de non lus à 0 et le statut à "open" dans l'état local
             setConversations((prev) =>
               prev.map((conv) =>

@@ -829,6 +829,7 @@ const ChatWindow = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
@@ -892,6 +893,15 @@ const ChatWindow = ({
     },
     [isLoadingMore]
   );
+
+  // Scroll vers un message précis (utilisé pour les réponses / messages cités)
+  const scrollToMessage = useCallback((messageId: string) => {
+    if (!messageId) return;
+    const target = messageRefs.current.get(messageId);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, []);
 
   // Fonction pour détecter si un message est un récapitulatif de commande
   const isOrderSummary = (messageText: string): boolean => {
@@ -1105,7 +1115,7 @@ const ChatWindow = ({
       mediaUrl: apiMsg.mediaUrl,
       messageId: apiMsg.messageId,
       code: apiMsg.code,
-      replyTo: apiMsg.replyTo,
+      replyTo: typeof apiMsg.replyTo === "string" ? JSON.parse(apiMsg.replyTo) : apiMsg.replyTo,
       orderId: apiMsg.orderId,
     };
   }, []);
@@ -3221,7 +3231,16 @@ const ChatWindow = ({
             const showDateSeparator = index === 0;
 
             return (
-              <div key={msg.id}>
+              <div
+                key={msg.id}
+                ref={(el) => {
+                  if (el) {
+                    messageRefs.current.set(msg.id, el);
+                  } else {
+                    messageRefs.current.delete(msg.id);
+                  }
+                }}
+              >
                 {showDateSeparator && (
                   <div className="flex justify-center my-4">
                     <span className="text-xs text-muted-foreground bg-chat-bg px-2 py-1 rounded-full">
@@ -3255,7 +3274,13 @@ const ChatWindow = ({
                     >
                       {/* Message cité (réponse) */}
                       {msg.replyTo && (
-                        <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">
+                        <div
+                          className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2 cursor-pointer hover:bg-muted"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            scrollToMessage(msg.replyTo?.id);
+                          }}
+                        >
                           {/* Barre colorée latérale */}
                           <div
                             className={`w-1 self-stretch rounded-full ${

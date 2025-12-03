@@ -181,9 +181,10 @@ const ConversationList = ({
   const filters = [
     { id: "all" as const, label: "Toutes" },
     { id: "unread" as const, label: `Non lus (${unreadCount>totalUnread?unreadCount:totalUnread})` },
-    // { id: "open" as const, label: `Ouvert (${openCount})` },
+    { id: "open" as const, label: `Ouvert` },
     { id: "tags" as const, label: "Étiquettes" },
   ];
+  //(${openCount})
 
   const getTagCount = (tagName: string) => {
     return allConversations.filter((conv) => conv.tags?.includes(tagName))
