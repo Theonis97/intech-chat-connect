@@ -522,10 +522,13 @@ const Chat = () => {
       !selectedConversation &&
       (!isMobile || (isMobile && localStorage.getItem("convId"))) &&
       conversations.length
-    )
-      setSelectedConversation(
-        localStorage.getItem("convId") || conversations[0].id
-      );
+    ) {
+      const id = localStorage.getItem("convId") || conversations[0].id;
+      setSelectedConversation(id);
+      const convert = conversations.find((conv) => conv.id === id);
+      if(convert)
+      setCurrentConversation(convert);
+    }
     setIsLoading1(false);
   }, [isMobile, conversations]);
 
@@ -941,10 +944,9 @@ const Chat = () => {
       });
     }
   };
-
   // Sur mobile, afficher soit la liste soit la conversation, pas les deux
   // Sur desktop, afficher les deux côte à côte
-  const showConversationList = !isMobile || !selectedConversation;
+  const showConversationList = !isMobile || !currentConversation;
   const showChatWindow = !isMobile || selectedConversation !== null;
   return (
     <div className="h-screen flex overflow-hidden">
@@ -1034,6 +1036,7 @@ const Chat = () => {
           onBack={() => {
             localStorage.setItem("convId", "");
             setSelectedConversation(null);
+            setCurrentConversation(null);
           }}
           isMobile={isMobile}
           onOrderCreated={handleOrderCreated}

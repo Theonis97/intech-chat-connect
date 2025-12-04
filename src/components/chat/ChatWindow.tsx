@@ -846,6 +846,9 @@ const ChatWindow = ({
   const [isLoadingInitial, setIsLoadingInitial] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [messagePage, setMessagePage] = useState(1);
+  const [conversationTags, setConversationTags] = useState(
+    conversation?.tags || []
+  );
 
   // État pour la réponse à un message (swipe reply)
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
@@ -857,7 +860,7 @@ const ChatWindow = ({
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [orderItems, setOrderItems] = useState<
-    Array<{ product: string; quantity: number; price: number, code?:string}>
+    Array<{ product: string; quantity: number; price: number; code?: string }>
   >([]);
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryFee, setDeliveryFee] = useState(0);
@@ -1115,7 +1118,10 @@ const ChatWindow = ({
       mediaUrl: apiMsg.mediaUrl,
       messageId: apiMsg.messageId,
       code: apiMsg.code,
-      replyTo: typeof apiMsg.replyTo === "string" ? JSON.parse(apiMsg.replyTo) : apiMsg.replyTo,
+      replyTo:
+        typeof apiMsg.replyTo === "string"
+          ? JSON.parse(apiMsg.replyTo)
+          : apiMsg.replyTo,
       orderId: apiMsg.orderId,
     };
   }, []);
@@ -1218,58 +1224,58 @@ const ChatWindow = ({
 
   // Charger plus de messages anciens
   const loadMoreMessages = async () => {
-    if (!conversation || isLoadingMore || !hasMoreMessages || isLoadingInitial) return;
-    setTimeout(async ()=>{
-      
-        setIsLoadingMore(true);
+    if (!conversation || isLoadingMore || !hasMoreMessages || isLoadingInitial)
+      return;
+    setTimeout(async () => {
+      setIsLoadingMore(true);
 
-        try {
-          const response = await messageService.getMessages(
-            conversation.id,
-            messagePage + 1,
-            100
-          );
+      try {
+        const response = await messageService.getMessages(
+          conversation.id,
+          messagePage + 1,
+          100
+        );
 
-          const olderMessages = response.data.map(mapAPIMessageToUI);
+        const olderMessages = response.data.map(mapAPIMessageToUI);
 
-          // Préserver la position de scroll
-          const container = messagesContainerRef.current;
-          const previousScrollHeight = container?.scrollHeight || 0;
+        // Préserver la position de scroll
+        const container = messagesContainerRef.current;
+        const previousScrollHeight = container?.scrollHeight || 0;
 
-          setMessages((prev) => [...olderMessages, ...prev]);
-          setMessagePage(response.page);
-          setHasMoreMessages(response.page < response.totalPages);
+        setMessages((prev) => [...olderMessages, ...prev]);
+        setMessagePage(response.page);
+        setHasMoreMessages(response.page < response.totalPages);
 
-          // Mettre à jour le cache avec les nouveaux messages
-          cacheService.prependMessagesToCache(
-            conversation.id,
-            olderMessages,
-            response.page,
-            response.totalPages
-          );
+        // Mettre à jour le cache avec les nouveaux messages
+        cacheService.prependMessagesToCache(
+          conversation.id,
+          olderMessages,
+          response.page,
+          response.totalPages
+        );
 
-          // Restaurer la position de scroll après le chargement
-          requestAnimationFrame(() => {
-            if (container) {
-              const newScrollHeight = container.scrollHeight;
-              const scrollDifference = newScrollHeight - previousScrollHeight;
-              container.scrollTop = scrollDifference;
-            }
-          });
-        } catch (error) {
-          const errorMessage =
-            error instanceof Error
-              ? error.message
-              : "Une erreur est survenue lors du chargement des messages";
-          toast({
-            title: "Erreur",
-            description: errorMessage,
-            variant: "destructive",
-          });
-        } finally {
-          setIsLoadingMore(false);
-        }
-     },2000)
+        // Restaurer la position de scroll après le chargement
+        requestAnimationFrame(() => {
+          if (container) {
+            const newScrollHeight = container.scrollHeight;
+            const scrollDifference = newScrollHeight - previousScrollHeight;
+            container.scrollTop = scrollDifference;
+          }
+        });
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Une erreur est survenue lors du chargement des messages";
+        toast({
+          title: "Erreur",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoadingMore(false);
+      }
+    }, 2000);
   };
 
   // Charger les messages quand la conversation change
@@ -1321,7 +1327,10 @@ const ChatWindow = ({
     if (account && account.shops && account.shops.length > 0) {
       setIsLoadingProducts(true);
       try {
-        const productResponse = await productService.getProducts(account.shops, true);
+        const productResponse = await productService.getProducts(
+          account.shops,
+          true
+        );
         const allProducts = productResponse.data?.map((p) => ({
           ...p,
           price: parseInt(p.min_price || "0"),
@@ -1334,6 +1343,10 @@ const ChatWindow = ({
       }
     }
   };
+
+  useEffect(() => {
+    if (conversation) setConversationTags(conversation.tags);
+  }, [conversation]);
 
   // Intégration Socket.io pour les nouveaux messages et mises à jour de statut
   useEffect(() => {
@@ -1353,7 +1366,11 @@ const ChatWindow = ({
       console.log("✅ Message parsé - conversation:", msg);
       const accountId = getActiveAccount()?._id;
 
-      if (!accountId || ( accountId && msg.conversationData?.account?._id != accountId)) return;
+      if (
+        !accountId ||
+        (accountId && msg.conversationData?.account?._id != accountId)
+      )
+        return;
       // Si le message contient conversationData et que la conversation actuelle n'existe pas,
       // cela signifie qu'une nouvelle conversation doit être créée
       if (
@@ -1971,9 +1988,9 @@ const ChatWindow = ({
     }, 0);
   };
 
-  const wait=(ms)=> {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
+  const wait = (ms) => {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  };
 
   // Gérer la sélection d'un produit du catalogue
   const handleProductSelect = async (product: Product, isCatalog = false) => {
@@ -2101,7 +2118,7 @@ const ChatWindow = ({
         if (!isCatalog && product) {
           uppdateConversationLastProduct(conversation.id, product._id);
         }
-        await wait(700)
+        await wait(700);
       }
     } catch (error) {
       const errorMessage =
@@ -2632,19 +2649,19 @@ const ChatWindow = ({
 
     if (conversation.lastProduct && !items.length) {
       const product = products.find((v) => v._id == conversation.lastProduct);
-      if(product)
-      setOrderItems(
-        orderItems.length
-          ? orderItems
-          : [
-              {
-                product: product._id,
-                price: parseInt(product.min_price || "0"),
-                quantity: 1,
-                code: product.code
-              },
-            ]
-      );
+      if (product)
+        setOrderItems(
+          orderItems.length
+            ? orderItems
+            : [
+                {
+                  product: product._id,
+                  price: parseInt(product.min_price || "0"),
+                  quantity: 1,
+                  code: product.code,
+                },
+              ]
+        );
       setOrderTotal(parseInt(product?.min_price || "0"));
     }
 
@@ -2891,9 +2908,7 @@ const ChatWindow = ({
     }
 
     // Ligne 3: Montant total
-    lines.push(
-      order.total + "F"
-    );
+    lines.push(order.total + "F");
 
     // Ligne 4: Numéros de téléphone
     const phones: string[] = [];
@@ -2950,7 +2965,7 @@ const ChatWindow = ({
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
-          code: item.code||product?.code,
+          code: item.code || product?.code,
         };
       });
       const productsInfoString = JSON.stringify(productsInfo);
@@ -3106,14 +3121,21 @@ const ChatWindow = ({
                       <DropdownMenuSubContent>
                         {tags.map((tag) => {
                           const isTagged =
-                            conversation.tags?.includes(tag.name) || false;
+                            conversationTags?.includes(tag.name) || false;
                           return (
                             <DropdownMenuCheckboxItem
                               key={tag.id}
                               checked={isTagged}
-                              onCheckedChange={() =>
-                                onTagConversation(conversation.id, tag.id)
-                              }
+                              onCheckedChange={() => {
+                                setConversationTags(
+                                  isTagged
+                                    ? conversationTags.filter(
+                                        (v) => v != tag.name
+                                      )
+                                    : conversationTags.concat([tag.name])
+                                );
+                                onTagConversation(conversation.id, tag.id);
+                              }}
                               className="flex items-center gap-2"
                             >
                               <div
@@ -4277,8 +4299,10 @@ const ChatWindow = ({
                     )
                     .sort(
                       (a, b) =>
-                        (orderItems.find((v) => v.product == b._id)?.quantity ?? 0) -
-                        (orderItems.find((v) => v.product == a._id)?.quantity ?? 0)
+                        (orderItems.find((v) => v.product == b._id)?.quantity ??
+                          0) -
+                        (orderItems.find((v) => v.product == a._id)?.quantity ??
+                          0)
                     )
                     .slice(0, show ? 1000 : 1)
                     .map((product) => {
@@ -4293,9 +4317,7 @@ const ChatWindow = ({
                           className="flex items-center justify-between p-2 border rounded"
                         >
                           <div className="flex-1">
-                            <p className="font-medium">
-                              {product.name}
-                            </p>
+                            <p className="font-medium">{product.name}</p>
                             <p className="text-sm text-muted-foreground">
                               {product.price || 0} FCFA
                             </p>
@@ -4350,7 +4372,7 @@ const ChatWindow = ({
                                       product: product._id,
                                       quantity: 1,
                                       price: product.price || 0,
-                                      code: product.code
+                                      code: product.code,
                                     },
                                   ]);
                                   // Mettre à jour le total automatiquement
@@ -4363,56 +4385,76 @@ const ChatWindow = ({
                               +
                             </Button>
                             <div className="w-[80px]">
-                            <Select
-                              key={product._id}
-                              onValueChange={(value) => {
-                                if (existingItem) {
-                                
-                                  setOrderItems((prev) =>
-                                    prev.map((item) =>
-                                      item.product === product._id
-                                        ? { ...item, price: (product.responses?.find((v)=>v.code==value)?.price||product.price||0), code: value}
-                                        : item
-                                    )
-                                  );
-                               
-                                } else {
-                                  setOrderItems((prev) => [
-                                    ...prev,
-                                    {
-                                      product: product._id,
-                                      quantity: 0,
-                                      code: value,
-                                      price: (product.responses?.find((v)=>v.code==value)?.price||product.price||0),
-                                    },
-                                  ]);
+                              <Select
+                                key={product._id}
+                                onValueChange={(value) => {
+                                  if (existingItem) {
+                                    setOrderItems((prev) =>
+                                      prev.map((item) =>
+                                        item.product === product._id
+                                          ? {
+                                              ...item,
+                                              price:
+                                                product.responses?.find(
+                                                  (v) => v.code == value
+                                                )?.price ||
+                                                product.price ||
+                                                0,
+                                              code: value,
+                                            }
+                                          : item
+                                      )
+                                    );
+                                  } else {
+                                    setOrderItems((prev) => [
+                                      ...prev,
+                                      {
+                                        product: product._id,
+                                        quantity: 0,
+                                        code: value,
+                                        price:
+                                          product.responses?.find(
+                                            (v) => v.code == value
+                                          )?.price ||
+                                          product.price ||
+                                          0,
+                                      },
+                                    ]);
+                                  }
+                                }}
+                                defaultValue={product.code}
+                                value={
+                                  orderItems.find(
+                                    (item) => item.product == product._id
+                                  )?.code
                                 }
-                              }}
-                              defaultValue={product.code}
-                              value={orderItems.find((item)=>item.product==product._id)?.code}
-                              
-                            >
-                              <SelectTrigger>
-                                <SelectValue placeholder="Sélectionner le code" />
-                              </SelectTrigger>
-                              <SelectContent  className="w-full">
-                                {product.code && (
-                                  <SelectItem
-                                    value={product.code}
-                                    key={product.code}
-                                  >
-                                    {product.code}
-                                  </SelectItem>
-                                )}
-                                {product.responses
-                                  ?.filter((v) => v.code && v.code!=product.code)
-                                  .map((res) => (
-                                    <SelectItem value={res.code} key={res.code}>
-                                      {res.code}
+                              >
+                                <SelectTrigger>
+                                  <SelectValue placeholder="Sélectionner le code" />
+                                </SelectTrigger>
+                                <SelectContent className="w-full">
+                                  {product.code && (
+                                    <SelectItem
+                                      value={product.code}
+                                      key={product.code}
+                                    >
+                                      {product.code}
                                     </SelectItem>
-                                  ))}
-                              </SelectContent>
-                            </Select>
+                                  )}
+                                  {product.responses
+                                    ?.filter(
+                                      (v) => v.code && v.code != product.code
+                                    )
+                                    .map((res) => (
+                                      <SelectItem
+                                        value={res.code}
+                                        key={res.code}
+                                      >
+                                        {res.code}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
                             </div>
                           </div>
                         </div>
