@@ -1109,7 +1109,7 @@ export const orderService = {
    * Récupère la liste des zones
    */
   async getZones(): Promise<ZonesResponse> {
-    const response = await apiClient.get<ZonesResponse>("/api/zone/");
+    const response = await apiClient.get<ZonesResponse>("/api/zone/all/");
 
     return response.data;
   },
