@@ -50,12 +50,22 @@ export interface ResponseItem {
   value: string;
   code?: string;
 }
+export interface MotifItem {
+  _id?: number;
+  name: string;
+}
+export interface DriverItem {
+  _id?: number;
+  name: string;
+}
 
 export interface ZonesResponse {
   data: Zone[];
 }
 
 export interface Order {
+  motif?: MotifItem;
+  driver?: DriverItem;
   zone?: string;
   deliveryDay?: string;
   secondPhone?: string;

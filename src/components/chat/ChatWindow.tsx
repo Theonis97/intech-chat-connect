@@ -2841,7 +2841,7 @@ const ChatWindow = ({
         clientName: clientName || undefined,
         deliveryDate: deliveryDate || undefined,
         orderNote,
-        zone,
+        zone
       };
 
       const response = await orderService.createOrder(orderData);
@@ -3000,7 +3000,7 @@ const ChatWindow = ({
         secondPhone,
         clientName: clientName || undefined,
         orderNote,
-        zone,
+        zone
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
@@ -4282,15 +4282,7 @@ const ChatWindow = ({
 
           <div className="space-y-4">
             {/* Informations client */}
-            <div className="space-y-2">
-              <Label>Adresse de livraison</Label>
-              <Input
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder="Adresse de livraison"
-              />
-            </div>
-            {/* <div className="flex  items-center gap-2">
+            <div className="flex  items-center gap-2">
               <div className="space-y-2 w-6/12">
                 <Label>Adresse de livraison</Label>
                 <Input
@@ -4320,7 +4312,7 @@ const ChatWindow = ({
                   </SelectContent>
                 </Select>
               </div>
-            </div> */}
+            </div>
 
             {/* Liste des produits */}
             <div className="space-y-2">
@@ -4627,10 +4619,11 @@ const ChatWindow = ({
           <Button
             onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
             disabled={
-              // zone === "" ||
+              zone==="" ||
               isCreatingOrder ||
               isUpdatingOrder ||
-              (orderTotal <= 0 && !orderNote.trim())
+              orderItems.filter((v)=>v.quantity>0).length ==0
+              // (orderTotal <= 0 && (!orderNote.trim()))
             }
           >
             {isCreatingOrder || isUpdatingOrder ? (

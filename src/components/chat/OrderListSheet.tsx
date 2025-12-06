@@ -12,6 +12,9 @@ import {
   Package,
   Clipboard,
   Copy,
+  Calendar1,
+  Truck,
+  Ban,
 } from "lucide-react";
 import {
   Sheet,
@@ -34,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { checkDay } from "./ChatWindow";
+import moment from "moment";
 
 interface OrderListSheetProps {
   open: boolean;
@@ -91,61 +95,63 @@ const OrderListSheet = ({
   };
 
   // Charger les commandes
-const loadOrders = useCallback(async (page: number = 1, append: boolean = false) => {
-  if (!hasMoreRef.current) return;
-  if (isFetchingRef.current) return;
+  const loadOrders = useCallback(
+    async (page: number = 1, append: boolean = false) => {
+      if (!hasMoreRef.current) return;
+      if (isFetchingRef.current) return;
 
-  isFetchingRef.current = true;
+      isFetchingRef.current = true;
 
-  const account = getActiveAccount();
-  if (!account || !account._id) return;
+      const account = getActiveAccount();
+      if (!account || !account._id) return;
 
-  if (page === 1) setIsLoading(true);
-  else setIsLoadingMore(true);
+      if (page === 1) setIsLoading(true);
+      else setIsLoadingMore(true);
 
-  try {
-    const response = await orderService.getOrders({
-      account: account._id,
-      deliveryDate: currentRefDelivery.current || deliveryDate,
-      q: searchQuery || undefined,
-      page,
-      limit: 20,
-    });
+      try {
+        const response = await orderService.getOrders({
+          account: account._id,
+          deliveryDate: currentRefDelivery.current || deliveryDate,
+          q: searchQuery || undefined,
+          page,
+          limit: 20,
+        });
 
-    if (append) {
-      setOrders((prev) => [...prev, ...response.data]);
-    } else {
-      setOrders(response.data);
+        if (append) {
+          setOrders((prev) => [...prev, ...response.data]);
+        } else {
+          setOrders(response.data);
+        }
+
+        setCurrentPage(response.page);
+
+        const more = response.page < response.totalPages;
+        setTotalOrders(response.total);
+        setHasMore(more);
+        hasMoreRef.current = more;
+        currentPageRef.current = response.page;
+      } finally {
+        isFetchingRef.current = false;
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
+    },
+    [deliveryDate, searchQuery]
+  );
+
+  const handleScroll = () => {
+    if (!hasMoreRef.current) return;
+    if (isFetchingRef.current) return;
+
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const { scrollTop, clientHeight, scrollHeight } = container;
+
+    if (scrollHeight - scrollTop - clientHeight < 200) {
+      loadOrders(currentPageRef.current + 1, true);
     }
-
-    setCurrentPage(response.page);
-
-    const more = response.page < response.totalPages;
-    setTotalOrders(response.total)
-    setHasMore(more);
-    hasMoreRef.current = more;
-    currentPageRef.current = response.page
-  } finally {
-    isFetchingRef.current = false;
-    setIsLoading(false);
-    setIsLoadingMore(false);
-  }
-}, [deliveryDate, searchQuery]);
-
-
-const handleScroll = () => {
-  if (!hasMoreRef.current) return;
-  if (isFetchingRef.current) return;
-
-  const container = scrollContainerRef.current;
-  if (!container) return;
-
-  const { scrollTop, clientHeight, scrollHeight } = container;
-
-  if (scrollHeight - scrollTop - clientHeight < 200) {
-    loadOrders(currentPageRef.current + 1, true);
-  }
-};
+  };
 
   useEffect(() => {
     currentPageRef.current = currentPage;
@@ -158,7 +164,7 @@ const handleScroll = () => {
       setCurrentPage(1);
       currentPageRef.current = 1;
       currentRefDelivery.current = deliveryDate;
-      hasMoreRef.current = true
+      hasMoreRef.current = true;
       setHasMore(true);
       loadOrders(1, false);
     }
@@ -185,12 +191,12 @@ const handleScroll = () => {
 
   // Gérer le scroll infini
   useEffect(() => {
-  const container = scrollContainerRef.current;
-  if (!container) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
 
-  container.addEventListener("scroll", handleScroll);
-  return () => container.removeEventListener("scroll", handleScroll);
-}, [handleScroll]);
+    container.addEventListener("scroll", handleScroll);
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, [handleScroll]);
 
   // Formater le montant
   const formatAmount = (amount: number) => {
@@ -236,7 +242,6 @@ const handleScroll = () => {
     );
   };
 
-
   // Fonction pour copier une commande dans le format demandé
   const copyOrderToClipboard = async (order: Order, e: React.MouseEvent) => {
     e.stopPropagation(); // Empêcher le clic sur la commande
@@ -262,7 +267,10 @@ const handleScroll = () => {
 
         if (products && products.length > 0) {
           const productsLine = products
-            .map((p) => `${p.quantity} ${p.productName} ${p.code ? `- ${p.code}` : ""}`)
+            .map(
+              (p) =>
+                `${p.quantity} ${p.productName} ${p.code ? `- ${p.code}` : ""}`
+            )
             .join(" + ");
           lines.push(productsLine);
         }
@@ -495,7 +503,10 @@ const handleScroll = () => {
                                         >
                                           <div className="flex-1">
                                             <span className="text-muted-foreground">
-                                              {product.productName} {product.code ? `-${product.code}` : ""}
+                                              {product.productName}{" "}
+                                              {product.code
+                                                ? `-${product.code}`
+                                                : ""}
                                             </span>
                                             <span className="text-muted-foreground ml-2">
                                               x{product.quantity}
@@ -519,6 +530,39 @@ const handleScroll = () => {
                             return null;
                           })()}
 
+                        {order.driver && (
+                          <div className="flex items-center  border-t justify-between">
+                            <div className="flex items-center gap-2 font-medium text-muted-foreground pt-1 mt-2">
+                              <Truck className="h-3 w-3" />
+
+                              <span>{order.driver?.name}</span>
+                            </div>
+                          </div>
+                        )}
+                        {order.motif && (
+                          <div className="flex items-center  border-t justify-between">
+                            <div className="flex items-center gap-2 font-semibold pt-1 text-red-500 mt-2">
+                              <Ban className="h-3 w-3" />
+
+                              <span>
+                                {order.motif?.name?.includes("Reporté") &&
+                                moment(order.deliveryDate).format(
+                                  "YYYY-MM-DD"
+                                ) == moment().format("YYYY-MM-DD")
+                                  ? "Reporté à ce jour"
+                                  : order.motif?.name}
+                              </span>
+                            </div>
+                            {order.motif?.name?.includes("Reporté") && (
+                              <div className="flex items-center gap-2  pt-1 mt-2">
+                                <Calendar1 className="h-3 w-3" />
+                                <span>
+                                  {moment(order.deliveryDate).format("L")}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                         <div className="flex items-center gap-2 font-semibold pt-1 border-t mt-2">
                           <DollarSign className="h-3 w-3" />
                           <span>{formatAmount(order.total)}</span>
