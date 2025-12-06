@@ -222,10 +222,10 @@ const handleScroll = () => {
       }
     > = {
       pending: { label: "En attente", variant: "outline" },
-      confirmed: { label: "Confirmée", variant: "default" },
-      shipped: { label: "Expédiée", variant: "secondary" },
+      accepted: { label: "Accepter", variant: "secondary" },
+      progress: { label: "En cours", variant: "secondary" },
       delivered: { label: "Livrée", variant: "default" },
-      cancelled: { label: "Annulée", variant: "destructive" },
+      canceled: { label: "Annulée", variant: "destructive" },
     };
 
     const statusInfo = statusMap[status || "pending"] || statusMap.pending;
@@ -235,6 +235,7 @@ const handleScroll = () => {
       </Badge>
     );
   };
+
 
   // Fonction pour copier une commande dans le format demandé
   const copyOrderToClipboard = async (order: Order, e: React.MouseEvent) => {

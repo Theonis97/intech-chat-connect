@@ -2841,13 +2841,12 @@ const ChatWindow = ({
         clientName: clientName || undefined,
         deliveryDate: deliveryDate || undefined,
         orderNote,
-        zone
+        zone,
       };
 
-      const response = orderService.createOrder(orderData).then((response)=>{
-      setCurrentOrderId(response.data?._id);
-      });
+      const response = await orderService.createOrder(orderData);
 
+      setCurrentOrderId(response.data?._id);
 
       sendOrderToClient(orderData);
       setNewOrder(orderData);
@@ -2856,17 +2855,17 @@ const ChatWindow = ({
       setMessages((prev) =>
         prev.map((msg) =>
           msg.id === selectedMessageForOrder?.id
-            ? { ...msg, orderId: "new" }
+            ? { ...msg, orderId: response.data._id }
             : msg
         )
       );
 
       // Mettre à jour la map des commandes
-      // setMessageOrders((prev) => {
-      //   const newMap = new Map(prev);
-      //   newMap.set(selectedMessageForOrder?.id, response.data._id);
-      //   return newMap;
-      // });
+      setMessageOrders((prev) => {
+        const newMap = new Map(prev);
+        newMap.set(selectedMessageForOrder?.id, response.data._id);
+        return newMap;
+      });
 
       toast({
         title: "Succès",
@@ -3001,7 +3000,7 @@ const ChatWindow = ({
         secondPhone,
         clientName: clientName || undefined,
         orderNote,
-        zone
+        zone,
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
@@ -4283,7 +4282,16 @@ const ChatWindow = ({
 
           <div className="space-y-4">
             {/* Informations client */}
-              <div className="space-y-2 ">
+            <div className="space-y-2">
+              <Label>Adresse de livraison</Label>
+              <Input
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value)}
+                placeholder="Adresse de livraison"
+              />
+            </div>
+            {/* <div className="flex  items-center gap-2">
+              <div className="space-y-2 w-6/12">
                 <Label>Adresse de livraison</Label>
                 <Input
                   value={deliveryAddress}
@@ -4291,7 +4299,28 @@ const ChatWindow = ({
                   placeholder="Adresse de livraison"
                 />
               </div>
-           
+              <div className="space-y-2 w-6/12">
+                <Label>Zone</Label>
+
+                <Select
+                  onValueChange={(value) => {
+                    setZone(value);
+                  }}
+                  value={zone}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Sélectionner la zone" />
+                  </SelectTrigger>
+                  <SelectContent className="w-full">
+                    {zones.map((res) => (
+                      <SelectItem value={res._id} key={res._id}>
+                        {res.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div> */}
 
             {/* Liste des produits */}
             <div className="space-y-2">
@@ -4598,6 +4627,7 @@ const ChatWindow = ({
           <Button
             onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
             disabled={
+              // zone === "" ||
               isCreatingOrder ||
               isUpdatingOrder ||
               (orderTotal <= 0 && !orderNote.trim())
