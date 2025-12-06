@@ -49,6 +49,7 @@ import {
   CreateOrderRequest,
   UpdateOrderRequest,
   conversationService,
+  Zone,
 } from "@/services/api";
 import {
   socketService,
@@ -858,6 +859,9 @@ const ChatWindow = ({
   const [selectedMessageForOrder, setSelectedMessageForOrder] =
     useState<Message | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [zone, setZone] = useState("");
+
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [orderItems, setOrderItems] = useState<
     Array<{ product: string; quantity: number; price: number; code?: string }>
@@ -1301,6 +1305,9 @@ const ChatWindow = ({
     if (!products.length) {
       getProducts();
     }
+    if (!zones.length) {
+      getZones();
+    }
   }, []);
 
   useEffect(() => {
@@ -1341,6 +1348,15 @@ const ChatWindow = ({
       } finally {
         setIsLoadingProducts(false);
       }
+    }
+  };
+
+  const getZones = async () => {
+    try {
+      const zos = await orderService.getZones();
+      setZones(zos.data || []);
+    } catch (error) {
+      console.error("Erreur lors du chargement des produits:", error);
     }
   };
 
@@ -2721,6 +2737,8 @@ const ChatWindow = ({
       setClientName(response.data.clientName || "");
       setDeliveryAddress(response.data.deliveryAddress || "");
       setDeliveryFee(response.data.deliveryFee || 0);
+      setZone(response.data.zone || "");
+
       // Date de livraison : utiliser celle de la commande ou la date du jour par défaut
       if (response.data.deliveryDay) {
         setDeliveryDate(response.data.deliveryDay); // Extraire seulement la date (YYYY-MM-DD)
@@ -2823,11 +2841,13 @@ const ChatWindow = ({
         clientName: clientName || undefined,
         deliveryDate: deliveryDate || undefined,
         orderNote,
+        zone
       };
 
-      const response = await orderService.createOrder(orderData);
-
+      const response = orderService.createOrder(orderData).then((response)=>{
       setCurrentOrderId(response.data?._id);
+      });
+
 
       sendOrderToClient(orderData);
       setNewOrder(orderData);
@@ -2836,17 +2856,17 @@ const ChatWindow = ({
       setMessages((prev) =>
         prev.map((msg) =>
           msg.id === selectedMessageForOrder?.id
-            ? { ...msg, orderId: response.data._id }
+            ? { ...msg, orderId: "new" }
             : msg
         )
       );
 
       // Mettre à jour la map des commandes
-      setMessageOrders((prev) => {
-        const newMap = new Map(prev);
-        newMap.set(selectedMessageForOrder?.id, response.data._id);
-        return newMap;
-      });
+      // setMessageOrders((prev) => {
+      //   const newMap = new Map(prev);
+      //   newMap.set(selectedMessageForOrder?.id, response.data._id);
+      //   return newMap;
+      // });
 
       toast({
         title: "Succès",
@@ -2981,6 +3001,7 @@ const ChatWindow = ({
         secondPhone,
         clientName: clientName || undefined,
         orderNote,
+        zone
       };
 
       await orderService.updateOrder(currentOrder._id, updateData);
@@ -4262,14 +4283,15 @@ const ChatWindow = ({
 
           <div className="space-y-4">
             {/* Informations client */}
-            <div className="space-y-2">
-              <Label>Adresse de livraison</Label>
-              <Input
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder="Adresse de livraison"
-              />
-            </div>
+              <div className="space-y-2 ">
+                <Label>Adresse de livraison</Label>
+                <Input
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  placeholder="Adresse de livraison"
+                />
+              </div>
+           
 
             {/* Liste des produits */}
             <div className="space-y-2">

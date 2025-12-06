@@ -33,6 +33,11 @@ export interface Product {
   responses?: ResponseItem[];
 }
 
+export interface Zone {
+  _id: string;
+  name: string;
+}
+
 export interface OrderItem {
   product: string | Product;
   quantity: number;
@@ -46,7 +51,12 @@ export interface ResponseItem {
   code?: string;
 }
 
+export interface ZonesResponse {
+  data: Zone[];
+}
+
 export interface Order {
+  zone?: string;
   deliveryDay?: string;
   secondPhone?: string;
   orderNote?: string;
@@ -84,9 +94,11 @@ export interface CreateOrderRequest {
   clientPhone?: string;
   clientName?: string;
   orderNote?: string;
+  zone: string;
 }
 
 export interface UpdateOrderRequest {
+  zone: string;
   items?: Array<{
     product: string;
     quantity: number;
@@ -226,7 +238,7 @@ export interface CreateMessageRequest {
   token?: string; // Token du compte WhatsApp pour accéder au média
   mimeType?: string; // Type MIME du média
   replyTo?: unknown;
-  orderId?: string
+  orderId?: string;
 }
 
 export interface Message {
@@ -869,10 +881,10 @@ export const messageService = {
     return response.data.data;
   },
 
-   /**
+  /**
    * Récupère un média via l'URL sécurisée
    */
-   async getMedia(
+  async getMedia(
     imageUrl: string,
     phoneId: string,
     token: string
@@ -883,9 +895,12 @@ export const messageService = {
       token,
     };
 
-    const response = await apiClient.get<MediaResponse>("/api/whatsapp/media/", {
-      params,
-    });
+    const response = await apiClient.get<MediaResponse>(
+      "/api/whatsapp/media/",
+      {
+        params,
+      }
+    );
 
     return response.data;
   },
@@ -950,6 +965,10 @@ export const orderService = {
     }
     if (data.clientName) {
       formData.append("clientName", data.clientName);
+    }
+
+    if (data.zone) {
+      formData.append("zone", data.zone);
     }
 
     // Ajouter les items
@@ -1017,6 +1036,9 @@ export const orderService = {
     if (data.orderNote !== undefined) {
       formData.append("orderNote", data.orderNote);
     }
+        if (data.zone) {
+      formData.append("zone", data.zone);
+    }
 
     const response = await apiClient.put<{ data: Order }>(
       `/api/order/${orderId}/`,
@@ -1071,6 +1093,14 @@ export const orderService = {
       page: number;
       totalPages: number;
     }>(`/api/order/?${queryParams.toString()}`);
+    return response.data;
+  },
+  /**
+   * Récupère la liste des zones
+   */
+  async getZones(): Promise<ZonesResponse> {
+    const response = await apiClient.get<ZonesResponse>("/api/zone/");
+
     return response.data;
   },
 };
