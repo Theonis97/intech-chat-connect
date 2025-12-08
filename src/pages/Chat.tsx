@@ -24,6 +24,9 @@ import {
 import { notificationService } from "@/services/notifications";
 import { cacheService } from "@/services/cache";
 import { useToast } from "@/hooks/use-toast";
+import moment from "moment";
+import "moment/locale/fr";
+moment.locale("fr");
 
 export interface Conversation {
   updatedAt?: string;
@@ -49,19 +52,18 @@ export interface Tag {
 const formatRelativeTime = (dateString?: string): string => {
   if (!dateString) return "Maintenant";
 
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+  const date = moment(dateString);
+  const now = moment();
+
+  const diffInSeconds = now.diff(date, "seconds");
 
   if (diffInSeconds < 60) return "À l'instant";
-  if (diffInSeconds < 3600)
-    return `Il y a ${Math.floor(diffInSeconds / 60)} min`;
-  if (diffInSeconds < 86400)
-    return `Il y a ${Math.floor(diffInSeconds / 3600)} h`;
-  if (diffInSeconds < 604800)
-    return `Il y a ${Math.floor(diffInSeconds / 86400)} j`;
+  if (diffInSeconds < 3600) return `Il y a ${now.diff(date, "minutes")} min`;
+  if (diffInSeconds < 86400) return `Il y a ${now.diff(date, "hours")} h`;
+  if (diffInSeconds < 604800) return `Il y a ${now.diff(date, "days")} j`;
 
-  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  // Exemple : 12 janv.
+  return date.format("D MMM");
 };
 
 // Fonction pour mapper les données API vers le format UI
@@ -307,11 +309,9 @@ const Chat = () => {
             (accountId && msg.conversationData?.account?._id != accountId)
           )
             return;
+          const currentConversation = conversations.find((conv) => conv.id === msg.conversation)
           setConversations((prev) => {
-            console.log(
-              "🔄 Mise à jour des conversations, nombre actuel:",
-              prev.length
-            );
+         
             const conversationIndex = prev.findIndex(
               (conv) => conv.id === msg.conversation
             );
@@ -326,7 +326,7 @@ const Chat = () => {
                   id: msg.conversationData._id,
                   name: msg.conversationData.contact.name,
                   phone: msg.conversationData.contact.phone,
-                  lastMessage: msg.content || msg.caption || "",
+                  lastMessage: msg.content || msg.caption || msg.type || "",
                   timestamp: formatRelativeTime(msg.createdAt),
                   unread: isFromContact && isNotSelected ? 1 : 0,
                   status: isFromContact && isNotSelected ? "closed" : "open",

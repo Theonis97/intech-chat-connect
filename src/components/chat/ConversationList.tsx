@@ -142,6 +142,10 @@ const ConversationList = ({
     setOrdersCount(count);
   }, [count]);
 
+    useEffect(() => {
+    // setOrdersCount(count);
+  }, []);
+
   // Écouter les changements du trigger pour incrémenter le compteur
   const prevTriggerRef = useRef<number>(0);
 
