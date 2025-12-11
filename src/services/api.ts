@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "http://localhost:3003";
+const API_BASE_URL = "https://intechgabon.com";
 
 export interface WhatsAppAccount {
   _id: string;
@@ -84,6 +84,7 @@ export interface Order {
   status?: string;
   createdAt?: string;
   updatedAt?: string;
+  account?: string;
 }
 
 export interface CreateOrderRequest {
@@ -126,6 +127,8 @@ export interface UpdateOrderRequest {
   clientName?: string;
   status?: string;
   orderNote?: string;
+  account?: string;
+  conversation?: string;
 }
 
 export interface User {

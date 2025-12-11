@@ -117,18 +117,19 @@ const Chat = () => {
   >("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [allConversations, setAllConversations] = useState<Conversation[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
 
   const [newConversationId, setNewConversationId] = useState<string | null>(
     null
   );
   const [tags, setTags] = useState<Tag[]>([]);
-  
+
   // Refs pour éviter les problèmes de dépendances dans handleNewMessage
   const activeFilterRef = useRef(activeFilter);
   const selectedTagRef = useRef(selectedTag);
   const tagsRef = useRef(tags);
-  
+
   useEffect(() => {
     activeFilterRef.current = activeFilter;
     selectedTagRef.current = selectedTag;
@@ -148,8 +149,10 @@ const Chat = () => {
   const [tagConversations, setTagConversations] = useState<Conversation[]>([]);
   const [tagCurrentPage, setTagCurrentPage] = useState(1);
   const [tagHasMore, setTagHasMore] = useState(true);
-  const [isLoadingTagConversations, setIsLoadingTagConversations] = useState(false);
-  const [isLoadingMoreTagConversations, setIsLoadingMoreTagConversations] = useState(false);
+  const [isLoadingTagConversations, setIsLoadingTagConversations] =
+    useState(false);
+  const [isLoadingMoreTagConversations, setIsLoadingMoreTagConversations] =
+    useState(false);
   const [tagCounts, setTagCounts] = useState<Map<string, number>>(new Map());
 
   const jours = [
@@ -195,8 +198,10 @@ const Chat = () => {
       // Si reset et pas de recherche, vérifier le cache
       if (reset && !search) {
         const cached = cacheService.getCachedConversationsList();
+
         if (cached) {
           setConversations(cached);
+          setAllConversations(cached);
           setCurrentPage(1);
           setHasMore(true);
           setIsLoading(false);
@@ -252,6 +257,7 @@ const Chat = () => {
           setConversations(newConversations);
         } else {
           setConversations((prev) => [...prev, ...newConversations]);
+          setAllConversations((prev) => [...prev, ...newConversations]);
         }
 
         setCurrentPage(page);
@@ -322,13 +328,6 @@ const Chat = () => {
         const newTagConversations: Conversation[] = response.data.map(
           mapAPIConversationToUI
         );
-
-        // Mettre à jour le compteur de conversations pour ce tag
-        setTagCounts((prev) => {
-          const newMap = new Map(prev);
-          newMap.set(tagId, response.total);
-          return newMap;
-        });
 
         if (reset) {
           setTagConversations(newTagConversations);
@@ -401,7 +400,6 @@ const Chat = () => {
           )
             return;
           setConversations((prev) => {
-         
             const conversationIndex = prev.findIndex(
               (conv) => conv.id === msg.conversation
             );
@@ -523,12 +521,16 @@ const Chat = () => {
             // Incrémenter le compteur seulement si le message vient du contact ET que la conversation n'est pas active
             const shouldIncrementUnread =
               isFromContact && selectedConversation !== msg.conversation;
-            const newUnreadCount = !isFromContact ? 0 : shouldIncrementUnread
+            const newUnreadCount = !isFromContact
+              ? 0
+              : shouldIncrementUnread
               ? conversation.unread + 1
               : conversation.unread;
 
             // Si le compteur est incrémenté, mettre le statut à "closed"
-            const newStatus =  !isFromContact ? "open": shouldIncrementUnread
+            const newStatus = !isFromContact
+              ? "open"
+              : shouldIncrementUnread
               ? "closed"
               : conversation.status;
 
@@ -605,7 +607,7 @@ const Chat = () => {
         };
       }
     }
-  }, [navigate, loadConversations, loadTags, selectedConversation]);
+  }, [navigate, loadConversations, loadTags]);
 
   useEffect(() => {
     if (
@@ -616,12 +618,10 @@ const Chat = () => {
       const id = localStorage.getItem("convId") || conversations[0].id;
       setSelectedConversation(id);
       const convert = conversations.find((conv) => conv.id === id);
-      if(convert)
-      setCurrentConversation(convert);
+      if (convert) setCurrentConversation(convert);
     }
     setIsLoading1(false);
   }, [isMobile, conversations]);
-
 
   useEffect(() => {
     const navEntries = performance.getEntriesByType(
@@ -700,6 +700,8 @@ const Chat = () => {
             ...conv,
             tags: updatedTags,
           };
+
+          setTags((prev) => prev.map((tag) => tag.id === tagId ? { ...tag, count: isTagged ? tag.count - 1 : tag.count + 1 } : tag));
 
           // Mettre à jour le cache
           cacheService.updateCachedConversation(conversationId, updatedConv);
@@ -977,7 +979,6 @@ const Chat = () => {
     if (activeFilter === "tags" && selectedTag) {
       return tagConversations;
     }
-
     // Sinon, utiliser le filtrage normal
     return normalizedConversations.filter((conv) => {
       if (activeFilter === "all" && !selectedTag) return true;
@@ -1067,7 +1068,7 @@ const Chat = () => {
             localStorage.setItem("convId", id);
             setSelectedConversation(id);
             // Trouver la conversation sélectionnée
-            const selectedConv = conversations.find((conv) => conv.id === id);
+            const selectedConv = (selectedTag ? tagConversations : conversations).find((conv) => conv.id === id);
             setCurrentConversation(selectedConv);
             // Si la conversation a des messages non lus ou si le statut est "closed", appeler l'API
             if (
@@ -1091,7 +1092,7 @@ const Chat = () => {
               }
             }
             // Remettre le compteur de non lus à 0 et le statut à "open" dans l'état local
-            setConversations((prev) =>
+            (selectedTag ? setTagConversations : setConversations)((prev) =>
               prev.map((conv) =>
                 conv.id === id
                   ? { ...conv, unread: 0, status: "open" as const }
@@ -1100,7 +1101,7 @@ const Chat = () => {
             );
 
             // Mettre à jour le cache
-            if (id) {
+            if (id && !selectedTag) {
               cacheService.updateCachedConversation(id, {
                 unread: 0,
                 status: "open",
@@ -1112,6 +1113,9 @@ const Chat = () => {
             setActiveFilter(filter);
             if (filter !== "tags") {
               setSelectedTag(null);
+              setTagConversations([]);
+              setTagCurrentPage(1);
+              setTagHasMore(true);
             }
           }}
           tags={tags}
@@ -1145,8 +1149,7 @@ const Chat = () => {
           orderCreatedTrigger={orderCreatedTrigger}
           totalUnread={totalUnread}
           setTotalUnread={(val: number) => setTotalUnread(val)}
-        />
-      )}
+        />)}
       {showChatWindow && (!isMobile || currentConversation) && (
         <ChatWindow
           conversation={currentConversation}

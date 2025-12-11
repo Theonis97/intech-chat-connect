@@ -183,7 +183,6 @@ const LinkPreview = ({
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    console.log("data", data);
     setPreviewData(data);
   }, [data]);
 
@@ -1127,6 +1126,7 @@ const ChatWindow = ({
           ? JSON.parse(apiMsg.replyTo)
           : apiMsg.replyTo,
       orderId: apiMsg.orderId,
+    
     };
   }, []);
 
@@ -3007,7 +3007,7 @@ const ChatWindow = ({
 
       if (
         currentOrder.status == "delivered" ||
-        (currentOrder.status == "canceled" &&
+        ((currentOrder.status == "canceled") &&
           currentOrder.deliveryDay != deliveryDate)
       ) {
         if (total <= 10) {
@@ -3016,11 +3016,17 @@ const ChatWindow = ({
         }else{
           updateData.status="pending";
         }
+
+        updateData.account = currentOrder.account
+        updateData.conversation = currentOrder.conversation;
         
         const response = await orderService.createOrder(updateData as CreateOrderRequest);
         setCurrentOrderId(response.data?._id);
 
       } else {
+        if (currentOrder.status == "canceled") {
+          updateData.status = "accepted";
+        }
         await orderService.updateOrder(currentOrder._id, updateData);
       }
       sendOrderToClient(updateData);

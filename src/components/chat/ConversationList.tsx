@@ -121,7 +121,7 @@ const ConversationList = ({
   // Gérer le scroll infini
   useEffect(() => {
     const container = scrollContainerRef.current;
-    if (!container) return;
+    if (!container || !onLoadMore || isLoadingMore || !hasMore) return;
 
     const handleScroll = () => {
       const { scrollTop, scrollHeight, clientHeight } = container;
@@ -329,7 +329,7 @@ const ConversationList = ({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex gap-2 px-2 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto">
+      <div className="flex gap-2 px-2 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto ">
         {filters.map((filter) => (
           <Button
             key={filter.id}
@@ -348,7 +348,7 @@ const ConversationList = ({
       </div>
 
       {/* Content: Tags List or Conversations List */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto ">
         {activeFilter === "tags" && !selectedTag ? (
           // Tags List View
           <div className="p-3">
