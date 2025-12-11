@@ -3007,7 +3007,7 @@ const ChatWindow = ({
 
       if (
         currentOrder.status == "delivered" ||
-        ((currentOrder.status == "canceled") &&
+        ((currentOrder.status == "canceled" || currentOrder.status == "progress") &&
           currentOrder.deliveryDay != deliveryDate)
       ) {
         if (total <= 10) {
