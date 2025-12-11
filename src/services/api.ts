@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "https://intechgabon.com";
+const API_BASE_URL = "http://localhost:3003";
 
 export interface WhatsAppAccount {
   _id: string;
@@ -87,6 +87,7 @@ export interface Order {
 }
 
 export interface CreateOrderRequest {
+  driver?: string;
   secondPhone?: string;
   conversation: string;
   message: string;
@@ -108,6 +109,7 @@ export interface CreateOrderRequest {
 }
 
 export interface UpdateOrderRequest {
+  driver?: string;
   zone: string;
   items?: Array<{
     product: string;
@@ -192,6 +194,7 @@ export interface Tag {
   _id: string;
   name: string;
   color: string;
+  count?: number;
 }
 
 export interface ConversationContact {
@@ -517,7 +520,8 @@ export const conversationService = {
     accountId: string,
     page: number = 1,
     limit: number = 300,
-    searchQuery?: string
+    searchQuery?: string,
+    tag?: string
   ): Promise<ConversationsResponse> {
     const params: Record<string, string | number> = {
       account: accountId,
@@ -527,6 +531,10 @@ export const conversationService = {
 
     if (searchQuery && searchQuery.trim()) {
       params.q = searchQuery.trim();
+    }
+
+    if (tag) {
+      params.tag = tag;
     }
 
     const response = await apiClient.get<ConversationsResponse>(
@@ -979,6 +987,9 @@ export const orderService = {
 
     if (data.zone) {
       formData.append("zone", data.zone);
+    }
+    if (data.driver) {
+      formData.append("driver", data.driver);
     }
 
     // Ajouter les items

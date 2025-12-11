@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ConversationList from "@/components/chat/ConversationList";
@@ -43,6 +43,7 @@ export interface Conversation {
 }
 
 export interface Tag {
+  count?: number;
   id: string;
   name: string;
   color?: string;
@@ -98,6 +99,7 @@ const mapAPITagToUI = (apiTag: APITag): Tag => {
     id: apiTag._id,
     name: apiTag.name,
     color: apiTag.color,
+    count: apiTag.count || 0,
   };
 };
 
@@ -121,6 +123,17 @@ const Chat = () => {
     null
   );
   const [tags, setTags] = useState<Tag[]>([]);
+  
+  // Refs pour éviter les problèmes de dépendances dans handleNewMessage
+  const activeFilterRef = useRef(activeFilter);
+  const selectedTagRef = useRef(selectedTag);
+  const tagsRef = useRef(tags);
+  
+  useEffect(() => {
+    activeFilterRef.current = activeFilter;
+    selectedTagRef.current = selectedTag;
+    tagsRef.current = tags;
+  }, [activeFilter, selectedTag, tags]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoading1, setIsLoading1] = useState(true);
 
@@ -130,6 +143,14 @@ const Chat = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [ordersCount, setOrdersCount] = useState(0);
+
+  // États pour les conversations par tag
+  const [tagConversations, setTagConversations] = useState<Conversation[]>([]);
+  const [tagCurrentPage, setTagCurrentPage] = useState(1);
+  const [tagHasMore, setTagHasMore] = useState(true);
+  const [isLoadingTagConversations, setIsLoadingTagConversations] = useState(false);
+  const [isLoadingMoreTagConversations, setIsLoadingMoreTagConversations] = useState(false);
+  const [tagCounts, setTagCounts] = useState<Map<string, number>>(new Map());
 
   const jours = [
     "Lundi",
@@ -193,7 +214,7 @@ const Chat = () => {
         const response = await conversationService.getConversations(
           accountId,
           page,
-          500,
+          150,
           search
         );
         setTotalUnread(response.totalUnread || 0);
@@ -202,7 +223,7 @@ const Chat = () => {
           mapAPIConversationToUI
         );
 
-        if (reset) {
+        if (reset && !search) {
           // Vérifier s'il y a des conversations dans l'état actuel qui ne sont pas dans la nouvelle liste
           // (pour éviter d'écraser les nouvelles conversations créées via socket)
           setConversations((prev) => {
@@ -227,6 +248,8 @@ const Chat = () => {
               cacheService.cacheConversationsList(newConversations);
             }
           }
+        } else if (search) {
+          setConversations(newConversations);
         } else {
           setConversations((prev) => [...prev, ...newConversations]);
         }
@@ -264,6 +287,74 @@ const Chat = () => {
       console.error("Erreur lors du chargement des étiquettes:", error);
     }
   }, [getActiveAccountId]);
+
+  // Charger les conversations par tag avec pagination
+  const loadConversationsByTag = useCallback(
+    async (tagId: string, page: number = 1, reset: boolean = false) => {
+      const accountId = getActiveAccountId();
+      if (!accountId) {
+        toast({
+          title: "Erreur",
+          description: "Aucun compte WhatsApp actif trouvé.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      const tag = tags.find((t) => t.id === tagId);
+      if (!tag) return;
+
+      try {
+        if (reset) {
+          setIsLoadingTagConversations(true);
+        } else {
+          setIsLoadingMoreTagConversations(true);
+        }
+
+        const response = await conversationService.getConversations(
+          accountId,
+          page,
+          150,
+          undefined,
+          tag.name
+        );
+
+        const newTagConversations: Conversation[] = response.data.map(
+          mapAPIConversationToUI
+        );
+
+        // Mettre à jour le compteur de conversations pour ce tag
+        setTagCounts((prev) => {
+          const newMap = new Map(prev);
+          newMap.set(tagId, response.total);
+          return newMap;
+        });
+
+        if (reset) {
+          setTagConversations(newTagConversations);
+        } else {
+          setTagConversations((prev) => [...prev, ...newTagConversations]);
+        }
+
+        setTagCurrentPage(page);
+        setTagHasMore(page < response.totalPages);
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Une erreur est survenue lors du chargement des conversations";
+        toast({
+          title: "Erreur",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoadingTagConversations(false);
+        setIsLoadingMoreTagConversations(false);
+      }
+    },
+    [getActiveAccountId, tags, toast]
+  );
 
   useEffect(() => {
     // Vérifier si l'utilisateur est authentifié
@@ -309,7 +400,6 @@ const Chat = () => {
             (accountId && msg.conversationData?.account?._id != accountId)
           )
             return;
-          const currentConversation = conversations.find((conv) => conv.id === msg.conversation)
           setConversations((prev) => {
          
             const conversationIndex = prev.findIndex(
@@ -428,17 +518,17 @@ const Chat = () => {
             const conversation = updated[conversationIndex];
 
             // Mettre à jour le dernier message
-            const lastMessage = msg.content || msg.caption || "";
+            const lastMessage = msg.content || msg.caption || msg.type || "";
             const isFromContact = msg.sender === "contact";
             // Incrémenter le compteur seulement si le message vient du contact ET que la conversation n'est pas active
             const shouldIncrementUnread =
               isFromContact && selectedConversation !== msg.conversation;
-            const newUnreadCount = shouldIncrementUnread
+            const newUnreadCount = !isFromContact ? 0 : shouldIncrementUnread
               ? conversation.unread + 1
               : conversation.unread;
 
             // Si le compteur est incrémenté, mettre le statut à "closed"
-            const newStatus = shouldIncrementUnread
+            const newStatus =  !isFromContact ? "open": shouldIncrementUnread
               ? "closed"
               : conversation.status;
 
@@ -532,26 +622,6 @@ const Chat = () => {
     setIsLoading1(false);
   }, [isMobile, conversations]);
 
-  // Recherche avec debounce
-  useEffect(() => {
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
-
-    searchTimeoutRef.current = setTimeout(() => {
-      if (searchQuery.trim()) {
-        loadConversations(1, true, searchQuery);
-      } else {
-        loadConversations(1, true);
-      }
-    }, 500);
-
-    return () => {
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current);
-      }
-    };
-  }, [searchQuery, loadConversations]);
 
   useEffect(() => {
     const navEntries = performance.getEntriesByType(
@@ -653,6 +723,16 @@ const Chat = () => {
     setSelectedTag(tagId);
     if (tagId) {
       setActiveFilter("tags");
+      // Charger les conversations pour ce tag
+      setTagConversations([]);
+      setTagCurrentPage(1);
+      setTagHasMore(true);
+      loadConversationsByTag(tagId, 1, true);
+    } else {
+      // Réinitialiser les conversations par tag
+      setTagConversations([]);
+      setTagCurrentPage(1);
+      setTagHasMore(true);
     }
   };
 
@@ -769,7 +849,7 @@ const Chat = () => {
         return [newConversation, ...prev];
       });
     },
-    [selectedConversation]
+    [selectedConversation, activeFilter, selectedTag, tags]
   );
 
   const handleDeleteConversation = (conversationId: string) => {
@@ -843,6 +923,19 @@ const Chat = () => {
     }
   }, [currentPage, hasMore, isLoadingMore, loadConversations, searchQuery]);
 
+  // Gérer le scroll infini pour charger plus de conversations par tag
+  const handleLoadMoreTagConversations = useCallback(() => {
+    if (!isLoadingMoreTagConversations && tagHasMore && selectedTag) {
+      loadConversationsByTag(selectedTag, tagCurrentPage + 1, false);
+    }
+  }, [
+    tagCurrentPage,
+    tagHasMore,
+    isLoadingMoreTagConversations,
+    loadConversationsByTag,
+    selectedTag,
+  ]);
+
   const handleLogout = () => {
     localStorage.setItem("convId", "");
 
@@ -862,24 +955,37 @@ const Chat = () => {
     // Le socket se reconnectera automatiquement si nécessaire
   };
 
-  const filteredConversations = conversations.filter((conv) => {
-    // Toujours afficher les nouvelles conversations, même si elles ne correspondent pas au filtre
-    // if (newConversationId === conv.id) {
-    //   return true;
-    // }
-
-    if (activeFilter === "all" && !selectedTag) return true;
-    if (activeFilter === "unread") return conv.unread > 0;
-    if (activeFilter === "open") return conv.status === "open";
-    if (activeFilter === "tags") {
-      if (selectedTag) {
-        const tag = tags.find((t) => t.id === selectedTag);
-        return tag ? conv.tags?.includes(tag.name) || false : false;
+  // Dédoublonner et stabiliser la liste avant filtrage pour éviter les mélanges
+  const normalizedConversations = useMemo(() => {
+    const map = new Map<string, Conversation>();
+    conversations.forEach((conv) => {
+      const existing = map.get(conv.id);
+      if (!existing) {
+        map.set(conv.id, conv);
+      } else {
+        // Garder la version la plus récente (timestamp ou updatedAt)
+        const currentTs = new Date(existing.timestamp ?? "").getTime() || 0;
+        const nextTs = new Date(conv.timestamp ?? "").getTime() || 0;
+        map.set(conv.id, nextTs >= currentTs ? conv : existing);
       }
-      return false;
+    });
+    return Array.from(map.values());
+  }, [conversations]);
+
+  const filteredConversations = useMemo(() => {
+    // Si on est dans le filtre tags et qu'un tag est sélectionné, utiliser les conversations chargées par tag
+    if (activeFilter === "tags" && selectedTag) {
+      return tagConversations;
     }
-    return true;
-  });
+
+    // Sinon, utiliser le filtrage normal
+    return normalizedConversations.filter((conv) => {
+      if (activeFilter === "all" && !selectedTag) return true;
+      if (activeFilter === "unread") return conv.unread > 0;
+      if (activeFilter === "open") return conv.status === "open";
+      return true;
+    });
+  }, [normalizedConversations, activeFilter, selectedTag, tagConversations]);
 
   // // Réinitialiser le flag de nouvelle conversation après un court délai
   useEffect(() => {
@@ -1018,10 +1124,24 @@ const Chat = () => {
           onSwitchAccount={handleSwitchAccount}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          onSearchSubmit={(query) => {
+            const val = searchQuery || (query ?? "");
+            // setSearchQuery(val);
+            if (val.trim()) {
+              loadConversations(1, true, val);
+            } else {
+              loadConversations(1, true);
+            }
+          }}
           isLoading={isLoading}
           isLoadingMore={isLoadingMore}
           hasMore={hasMore}
           onLoadMore={handleLoadMore}
+          isLoadingTagConversations={isLoadingTagConversations}
+          isLoadingMoreTagConversations={isLoadingMoreTagConversations}
+          tagHasMore={tagHasMore}
+          onLoadMoreTagConversations={handleLoadMoreTagConversations}
+          tagCounts={tagCounts}
           orderCreatedTrigger={orderCreatedTrigger}
           totalUnread={totalUnread}
           setTotalUnread={(val: number) => setTotalUnread(val)}

@@ -1433,14 +1433,15 @@ const ChatWindow = ({
         });
 
         // Si le message vient du contact, jouer le son de notification
-        if (msg.conversation) {
+        if (msg.conversation && msg.sender === "contact") {
           notificationService.playNotificationSound();
 
           // Afficher une notification push seulement si la fenêtre n'est pas au premier plan
           // ou si l'utilisateur n'est pas en train de regarder cette conversation
           if (document.hidden || !document.hasFocus()) {
             const messageText = msg.content || msg.caption || "Nouveau message";
-            const conversationName = conversation?.name || "Contact";
+            const conversationName =
+              conversation?.name || conversation?.phone || "Contact";
 
             notificationService.showNotification(conversationName, {
               body: messageText,
@@ -1462,7 +1463,8 @@ const ChatWindow = ({
         // Seulement si le message vient du contact (pas de l'utilisateur)
         if (msg.sender === "contact") {
           const messageText = msg.content || msg.caption || "Nouveau message";
-          const conversationName = conversation?.name || "Contact";
+          const conversationName =
+            conversation?.name || conversation?.phone || "Contact";
 
           // Jouer le son de notification
           notificationService.playNotificationSound();
@@ -2841,7 +2843,7 @@ const ChatWindow = ({
         clientName: clientName || undefined,
         deliveryDate: deliveryDate || undefined,
         orderNote,
-        zone
+        zone,
       };
 
       const response = await orderService.createOrder(orderData);
@@ -3000,11 +3002,27 @@ const ChatWindow = ({
         secondPhone,
         clientName: clientName || undefined,
         orderNote,
-        zone
+        zone,
       };
 
-      await orderService.updateOrder(currentOrder._id, updateData);
+      if (
+        currentOrder.status == "delivered" ||
+        (currentOrder.status == "canceled" &&
+          currentOrder.deliveryDay != deliveryDate)
+      ) {
+        if (total <= 10) {
+          updateData.driver = currentOrder.driver?._id.toString();
+          updateData.status="accepted";
+        }else{
+          updateData.status="pending";
+        }
+        
+        const response = await orderService.createOrder(updateData as CreateOrderRequest);
+        setCurrentOrderId(response.data?._id);
 
+      } else {
+        await orderService.updateOrder(currentOrder._id, updateData);
+      }
       sendOrderToClient(updateData);
       setNewOrder(updateData);
 
@@ -4619,10 +4637,10 @@ const ChatWindow = ({
           <Button
             onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
             disabled={
-              zone==="" ||
+              zone === "" ||
               isCreatingOrder ||
               isUpdatingOrder ||
-              orderItems.filter((v)=>v.quantity>0).length ==0
+              orderItems.filter((v) => v.quantity > 0).length == 0
               // (orderTotal <= 0 && (!orderNote.trim()))
             }
           >

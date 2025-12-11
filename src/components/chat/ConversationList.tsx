@@ -59,10 +59,17 @@ interface ConversationListProps {
   onSwitchAccount?: (accountId: string) => void;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
+  onSearchSubmit?: (query: string) => void;
   isLoading?: boolean;
   isLoadingMore?: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
+  // Props pour les conversations par tag
+  isLoadingTagConversations?: boolean;
+  isLoadingMoreTagConversations?: boolean;
+  tagHasMore?: boolean;
+  onLoadMoreTagConversations?: () => void;
+  tagCounts?: Map<string, number>;
   orderCreatedTrigger?: number;
   count?: number;
   showConversationList:boolean,
@@ -87,10 +94,15 @@ const ConversationList = ({
   onSwitchAccount,
   searchQuery = "",
   onSearchChange,
+  onSearchSubmit,
   isLoading = false,
   isLoadingMore = false,
   hasMore = false,
   onLoadMore,
+  isLoadingTagConversations = false,
+  isLoadingMoreTagConversations = false,
+  tagHasMore = false,
+  onLoadMoreTagConversations,
   orderCreatedTrigger,
   count,
   showConversationList,
@@ -109,20 +121,43 @@ const ConversationList = ({
   // Gérer le scroll infini
   useEffect(() => {
     const container = scrollContainerRef.current;
-    if (!container || !onLoadMore || isLoadingMore || !hasMore) return;
+    if (!container) return;
 
     const handleScroll = () => {
       const { scrollTop, scrollHeight, clientHeight } = container;
       const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
 
       if (isNearBottom) {
-        onLoadMore();
+        // Si on est dans le filtre tags et qu'un tag est sélectionné, charger plus de conversations par tag
+        if (activeFilter === "tags" && selectedTag) {
+          if (
+            onLoadMoreTagConversations &&
+            !isLoadingMoreTagConversations &&
+            tagHasMore
+          ) {
+            onLoadMoreTagConversations();
+          }
+        } else {
+          // Sinon, charger plus de conversations normales
+          if (onLoadMore && !isLoadingMore && hasMore) {
+            onLoadMore();
+          }
+        }
       }
     };
 
     container.addEventListener("scroll", handleScroll);
     return () => container.removeEventListener("scroll", handleScroll);
-  }, [isLoadingMore, hasMore, onLoadMore]);
+  }, [
+    isLoadingMore,
+    hasMore,
+    onLoadMore,
+    activeFilter,
+    selectedTag,
+    isLoadingMoreTagConversations,
+    tagHasMore,
+    onLoadMoreTagConversations,
+  ]);
 
   // Récupérer le compte actif
   const getActiveAccount = () => {
@@ -190,10 +225,10 @@ const ConversationList = ({
   ];
   //(${openCount})
 
-  const getTagCount = (tagName: string) => {
-    return allConversations.filter((conv) => conv.tags?.includes(tagName))
-      .length;
-  };
+  // Utiliser tagCounts depuis l'API au lieu de calculer depuis allConversations
+  // const getTagCount = (tagId: string) => {
+  //   return tagCounts?.get(tagId) || 0;
+  // };
 
   const handleAddTag = () => {
     if (newTagName.trim()) {
@@ -270,12 +305,25 @@ const ConversationList = ({
       {/* Search Bar */}
       <div className="p-3 bg-chat-sidebar-bg border-b border-border">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <button
+            type="button"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            onClick={() => onSearchSubmit?.(searchQuery || "")}
+            aria-label="Rechercher"
+          >
+            <Search className="h-4 w-4" />
+          </button>
           <Input
             placeholder="Rechercher ou démarrer une discussion"
-            className="pl-10 bg-background"
+            className="pl-3 pr-9 bg-background"
             value={searchQuery}
             onChange={(e) => onSearchChange?.(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onSearchSubmit?.(e.currentTarget.value);
+              }
+            }}
           />
         </div>
       </div>
@@ -393,7 +441,7 @@ const ConversationList = ({
             ) : (
               <div className="space-y-1">
                 {tags.map((tag) => {
-                  const count = getTagCount(tag.name);
+                  console.log(tag)
                   return (
                     <div
                       key={tag.id}
@@ -412,7 +460,7 @@ const ConversationList = ({
                         </span>
                       </div>
                       <span className="text-sm text-muted-foreground ml-2 flex-shrink-0">
-                        {count}
+                        {tag.count}
                       </span>
                     </div>
                   );
@@ -436,7 +484,6 @@ const ConversationList = ({
                 <div className="flex items-center gap-2 flex-1">
                   {(() => {
                     const tag = tags.find((t) => t.id === selectedTag);
-                    const count = conversations.length;
                     return (
                       <>
                         <div
@@ -447,7 +494,7 @@ const ConversationList = ({
                           {tag?.name || "Étiquette"}
                         </span>
                         <span className="text-sm text-muted-foreground">
-                          ({count})
+                          ({tag.count})
                         </span>
                       </>
                     );
@@ -455,7 +502,7 @@ const ConversationList = ({
                 </div>
               </div>
             )}
-            {isLoading && conversations.length === 0 ? (
+            {(isLoading || (selectedTag && isLoadingTagConversations)) && conversations.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
@@ -538,12 +585,12 @@ const ConversationList = ({
                     </div>
                   </div>
                 ))}
-                {isLoadingMore && (
+                {(isLoadingMore || (selectedTag && isLoadingMoreTagConversations)) && (
                   <div className="flex items-center justify-center py-4">
                     <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                   </div>
                 )}
-                {!hasMore && conversations.length > 0 && (
+                {((!hasMore && !selectedTag) || (selectedTag && !tagHasMore)) && conversations.length > 0 && (
                   <div className="flex items-center justify-center py-4 text-muted-foreground text-sm">
                     <p></p>
                   </div>
