@@ -166,6 +166,8 @@ export interface SocketMessage {
     createdAt?: string;
     updatedAt?: string;
   };
+  isAssistant?: boolean,
+  isUser?:boolean,
 }
 
 export interface MessageStatusUpdate {

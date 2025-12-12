@@ -392,8 +392,9 @@ const Chat = () => {
           if (!socketMessage || typeof socketMessage !== "object") return;
           const msg = socketMessage as SocketMessage;
 
-          console.log("📨 Nouveau message reçu:", msg);
           const accountId = getActiveAccountId();
+          console.log("📨 Nouveau message reçu:", msg, "accountId", accountId);
+
           if (
             !accountId ||
             (accountId && msg.conversationData?.account?._id != accountId)
@@ -521,14 +522,14 @@ const Chat = () => {
             // Incrémenter le compteur seulement si le message vient du contact ET que la conversation n'est pas active
             const shouldIncrementUnread =
               isFromContact && selectedConversation !== msg.conversation;
-            const newUnreadCount = !isFromContact
+            const newUnreadCount = !isFromContact && msg.user
               ? 0
               : shouldIncrementUnread
               ? conversation.unread + 1
               : conversation.unread;
 
             // Si le compteur est incrémenté, mettre le statut à "closed"
-            const newStatus = !isFromContact
+            const newStatus = !isFromContact && msg.user
               ? "open"
               : shouldIncrementUnread
               ? "closed"
@@ -765,21 +766,34 @@ const Chat = () => {
         const exists = prev.some(
           (conv) => conv.id === socketMessage.conversation
         );
-        if (exists) {
-          console.log("✅ La conversation existe déjà, pas besoin de la créer");
-          return prev;
-        }
 
         const convData = socketMessage.conversationData!;
         const isFromContact = socketMessage.sender === "contact";
         const isNotSelected =
           selectedConversation !== socketMessage.conversation;
 
+        if (exists) {
+          console.log("✅ La conversation existe déjà, pas besoin de la créer");
+        const newConversation = prev.find((conv) => conv.id === socketMessage.conversation);
+        if (newConversation) {
+          newConversation.lastMessage = socketMessage.content || socketMessage.caption || socketMessage.type || "";
+          newConversation.timestamp = formatRelativeTime(socketMessage.createdAt);
+          newConversation.unread = ((isFromContact && isNotSelected)|| (!socketMessage.user) )? 1 : 0;
+          newConversation.status = ((isFromContact && isNotSelected)|| (!socketMessage.user) )? "closed" : "open";
+          newConversation.tags = convData.tags?.map((tag) => tag.name) || [];
+          newConversation.lastProduct = socketMessage.conversationData.lastProduct;
+        }
+          
+          return [newConversation, ...prev];
+        }
+
+      
+
         const newConversation: Conversation = {
           id: convData._id,
           name: convData.contact.name,
           phone: convData.contact.phone,
-          lastMessage: socketMessage.content || socketMessage.caption || "",
+          lastMessage: socketMessage.content || socketMessage.caption || socketMessage.type || "",
           timestamp: formatRelativeTime(socketMessage.createdAt),
           unread: isFromContact && isNotSelected ? 1 : 0,
           status: isFromContact && isNotSelected ? "closed" : "open",
