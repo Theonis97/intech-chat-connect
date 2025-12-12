@@ -1412,8 +1412,10 @@ const ChatWindow = ({
         if (cached && cached.messages.length > 0)
           cacheService.addMessageToCache(msg.conversation, uiMessage);
       }
+    const currentUser = getCurrentUser();
+
       // Vérifier si le message appartient à la conversation actuelle
-      if (msg.conversation === conversation?.id) {
+      if (msg.conversation === conversation?.id && msg.user!=currentUser._id) {
         console.log(
           "✅ Message pour la conversation actuelle, ajout du message"
         );
@@ -1461,6 +1463,7 @@ const ChatWindow = ({
       } else {
         // Si le message n'est pas pour la conversation actuelle, afficher une notification
         // Seulement si le message vient du contact (pas de l'utilisateur)
+
         if (msg.sender === "contact") {
           const messageText = msg.content || msg.caption || "Nouveau message";
           const conversationName =
