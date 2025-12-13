@@ -11,6 +11,10 @@ import {
   LogOut,
   Loader2,
   ShoppingBag,
+  ShoppingBasket,
+  ShoppingCart,
+  Layers2,
+  PackagePlus,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -37,6 +41,7 @@ import type { Conversation, Tag } from "@/pages/Chat";
 import { orderService } from "@/services/api";
 import { authService } from "@/services/api";
 import { checkDay } from "./ChatWindow";
+import CreateOrder from "./CreateOrder";
 
 interface ConversationListProps {
   conversations: Conversation[];
@@ -72,9 +77,10 @@ interface ConversationListProps {
   tagCounts?: Map<string, number>;
   orderCreatedTrigger?: number;
   count?: number;
-  showConversationList:boolean,
-  totalUnread:number,
-  setTotalUnread: (val:number) => void;
+  showConversationList: boolean;
+  totalUnread: number;
+  setTotalUnread: (val: number) => void;
+  onOrderCreated: (val: number) => void;
 }
 
 const ConversationList = ({
@@ -107,11 +113,13 @@ const ConversationList = ({
   count,
   showConversationList,
   totalUnread,
-  setTotalUnread
+  setTotalUnread,
+  onOrderCreated,
 }: ConversationListProps) => {
   const [newTagName, setNewTagName] = useState("");
   const [selectedColor, setSelectedColor] = useState("#4ECDC4");
   const [isAddTagDialogOpen, setIsAddTagDialogOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
   const [isOrderListOpen, setIsOrderListOpen] = useState(false);
   const [ordersCount, setOrdersCount] = useState(count || 0);
@@ -177,7 +185,7 @@ const ConversationList = ({
     setOrdersCount(count);
   }, [count]);
 
-    useEffect(() => {
+  useEffect(() => {
     // setOrdersCount(count);
   }, []);
 
@@ -219,7 +227,12 @@ const ConversationList = ({
 
   const filters = [
     { id: "all" as const, label: "Toutes" },
-    { id: "unread" as const, label: `Non lus (${unreadCount>totalUnread?unreadCount:totalUnread})` },
+    {
+      id: "unread" as const,
+      label: `Non lus (${
+        unreadCount > totalUnread ? unreadCount : totalUnread
+      })`,
+    },
     { id: "open" as const, label: `Ouvert` },
     { id: "tags" as const, label: "Étiquettes" },
   ];
@@ -243,7 +256,7 @@ const ConversationList = ({
       className={`w-full ${isMobile ? "" : "md:w-96"} bg-chat-sidebar-bg ${
         isMobile ? "" : "border-r"
       } border-border flex flex-col`}
-      style={{display: !showConversationList?"none": ""}}
+      style={{ display: !showConversationList ? "none" : "" }}
     >
       {/* Header */}
       <div className="bg-chat-header p-4 flex items-center justify-between">
@@ -253,9 +266,9 @@ const ConversationList = ({
             variant="ghost"
             size="icon"
             className="text-white hover:bg-white/10"
-            onClick={() => setIsNewConversationOpen(true)}
+            onClick={() => setOpen(true)}
           >
-            <UserPlus className="h-5 w-5" />
+            <PackagePlus className="h-5 w-5" />
           </Button>
           <Button
             variant="ghost"
@@ -441,7 +454,7 @@ const ConversationList = ({
             ) : (
               <div className="space-y-1">
                 {tags.map((tag) => {
-                  console.log(tag)
+                  console.log(tag);
                   return (
                     <div
                       key={tag.id}
@@ -502,7 +515,8 @@ const ConversationList = ({
                 </div>
               </div>
             )}
-            {(isLoading || (selectedTag && isLoadingTagConversations)) && conversations.length === 0 ? (
+            {(isLoading || (selectedTag && isLoadingTagConversations)) &&
+            conversations.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
@@ -512,7 +526,6 @@ const ConversationList = ({
               </div>
             ) : (
               <div className="space-y-1 flex flex-col">
-
                 {conversations.map((conversation) => (
                   <div
                     key={conversation.id}
@@ -585,16 +598,18 @@ const ConversationList = ({
                     </div>
                   </div>
                 ))}
-                {(isLoadingMore || (selectedTag && isLoadingMoreTagConversations)) && (
+                {(isLoadingMore ||
+                  (selectedTag && isLoadingMoreTagConversations)) && (
                   <div className="flex items-center justify-center py-4">
                     <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                   </div>
                 )}
-                {((!hasMore && !selectedTag) || (selectedTag && !tagHasMore)) && conversations.length > 0 && (
-                  <div className="flex items-center justify-center py-4 text-muted-foreground text-sm">
-                    <p></p>
-                  </div>
-                )}
+                {((!hasMore && !selectedTag) || (selectedTag && !tagHasMore)) &&
+                  conversations.length > 0 && (
+                    <div className="flex items-center justify-center py-4 text-muted-foreground text-sm">
+                      <p></p>
+                    </div>
+                  )}
               </div>
             )}
           </>
@@ -622,6 +637,19 @@ const ConversationList = ({
             // Optionnel : gérer la sélection d'une commande
             console.log("Commande sélectionnée:", order);
           }}
+        />
+      )}
+
+      {open && (
+        <CreateOrder
+          orderDialogOpen={open}
+          onOpenChange={setOpen}
+          isMobile={isMobile}
+          onSelectOrder={(order) => {
+            // Optionnel : gérer la sélection d'une commande
+            console.log("Commande sélectionnée:", order);
+          }}
+          onOrderCreated={onOrderCreated}
         />
       )}
 

@@ -1126,7 +1126,6 @@ const ChatWindow = ({
           ? JSON.parse(apiMsg.replyTo)
           : apiMsg.replyTo,
       orderId: apiMsg.orderId,
-    
     };
   }, []);
 
@@ -1412,10 +1411,13 @@ const ChatWindow = ({
         if (cached && cached.messages.length > 0)
           cacheService.addMessageToCache(msg.conversation, uiMessage);
       }
-    const currentUser = getCurrentUser();
+      const currentUser = getCurrentUser();
 
       // Vérifier si le message appartient à la conversation actuelle
-      if (msg.conversation === conversation?.id && msg.user!=currentUser._id) {
+      if (
+        msg.conversation === conversation?.id &&
+        msg.user != currentUser._id
+      ) {
         console.log(
           "✅ Message pour la conversation actuelle, ajout du message"
         );
@@ -2175,7 +2177,11 @@ const ChatWindow = ({
       if (!user) return;
       // Envoyer chaque produit comme un message séparé
       for (const product of catalogProducts) {
-        await handleProductSelect(product, true);
+        if (product.responses?.find((v) => v.image))
+          await handleProductSelect(
+            { ...product, responses: product.responses.filter((v) => v.image) },
+            true
+          );
       }
 
       toast({
@@ -3010,22 +3016,24 @@ const ChatWindow = ({
 
       if (
         currentOrder.status == "delivered" ||
-        ((currentOrder.status == "canceled" || currentOrder.status == "progress") &&
+        ((currentOrder.status == "canceled" ||
+          currentOrder.status == "progress") &&
           currentOrder.deliveryDay != deliveryDate)
       ) {
         if (total <= 10) {
           updateData.driver = currentOrder.driver?._id.toString();
-          updateData.status="accepted";
-        }else{
-          updateData.status="pending";
+          updateData.status = "accepted";
+        } else {
+          updateData.status = "pending";
         }
 
-        updateData.account = currentOrder.account
+        updateData.account = currentOrder.account;
         updateData.conversation = currentOrder.conversation;
-        
-        const response = await orderService.createOrder(updateData as CreateOrderRequest);
-        setCurrentOrderId(response.data?._id);
 
+        const response = await orderService.createOrder(
+          updateData as CreateOrderRequest
+        );
+        setCurrentOrderId(response.data?._id);
       } else {
         if (currentOrder.status == "canceled") {
           updateData.status = "accepted";

@@ -90,8 +90,8 @@ export interface Order {
 export interface CreateOrderRequest {
   driver?: string;
   secondPhone?: string;
-  conversation: string;
-  message: string;
+  conversation?: string;
+  message?: string;
   account: string;
   items: Array<{
     product: string;
@@ -961,7 +961,7 @@ export const orderService = {
    */
   async createOrder(data: CreateOrderRequest): Promise<{ data: Order }> {
     const formData = new FormData();
-    formData.append("conversation", data.conversation);
+    if (data.conversation) formData.append("conversation", data.conversation);
     if (data.message) formData.append("message", data.message);
     formData.append("account", data.account);
     formData.append("total", String(data.total));
@@ -1060,7 +1060,7 @@ export const orderService = {
     if (data.orderNote !== undefined) {
       formData.append("orderNote", data.orderNote);
     }
-        if (data.zone) {
+    if (data.zone) {
       formData.append("zone", data.zone);
     }
 

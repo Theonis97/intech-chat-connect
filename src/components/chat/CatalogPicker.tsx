@@ -25,7 +25,7 @@ const CatalogPicker = ({
   // Charger les produits du catalogue
   useEffect(() => {
     const loadCatalogProducts = async () => {
-      if (!shopIds || shopIds.length === 0) return;
+      if (!shopIds || shopIds.length === 0  || products.length) return;
 
       setIsLoading(true);
       try {

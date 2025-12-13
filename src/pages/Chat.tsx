@@ -1163,6 +1163,8 @@ const Chat = () => {
           orderCreatedTrigger={orderCreatedTrigger}
           totalUnread={totalUnread}
           setTotalUnread={(val: number) => setTotalUnread(val)}
+          onOrderCreated={handleOrderCreated}
+
         />)}
       {showChatWindow && (!isMobile || currentConversation) && (
         <ChatWindow
