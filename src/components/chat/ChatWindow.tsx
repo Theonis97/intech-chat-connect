@@ -2799,7 +2799,7 @@ const ChatWindow = ({
       return;
     }
 
-    if (orderTotal <= 0) {
+    if (orderTotal < 0) {
       toast({
         title: "Erreur",
         description: "Le montant total doit être supérieur à 0",
@@ -2853,6 +2853,7 @@ const ChatWindow = ({
         deliveryDate: deliveryDate || undefined,
         orderNote,
         zone,
+        orderType: total <= 10 ? "rechange" : "order",
       };
 
       const response = await orderService.createOrder(orderData);
@@ -2972,7 +2973,7 @@ const ChatWindow = ({
       return;
     }
 
-    if (orderTotal <= 0) {
+    if (orderTotal < 0) {
       toast({
         title: "Erreur",
         description: "Le montant total doit être supérieur à 0",
@@ -3023,6 +3024,7 @@ const ChatWindow = ({
         if (total <= 10) {
           updateData.driver = currentOrder.driver?._id.toString();
           updateData.status = "accepted";
+          updateData.orderType = "rechange";
         } else {
           updateData.status = "pending";
         }
@@ -4626,7 +4628,7 @@ const ChatWindow = ({
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
-                    value={orderTotal || ""}
+                    value={orderTotal}
                     onChange={(e) =>
                       setOrderTotal(parseInt(e.target.value) || 0)
                     }

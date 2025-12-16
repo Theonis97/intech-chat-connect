@@ -107,9 +107,11 @@ export interface CreateOrderRequest {
   clientName?: string;
   orderNote?: string;
   zone: string;
+  orderType?: string;
 }
 
 export interface UpdateOrderRequest {
+  orderType?: string;
   driver?: string;
   zone: string;
   items?: Array<{
@@ -993,6 +995,9 @@ export const orderService = {
     }
     if (data.driver) {
       formData.append("driver", data.driver);
+    }
+    if (data.orderType) {
+      formData.append("orderType", data.orderType);
     }
 
     // Ajouter les items
