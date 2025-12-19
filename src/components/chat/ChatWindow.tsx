@@ -803,6 +803,8 @@ const ChatWindow = ({
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const [isCatalogPickerOpen, setIsCatalogPickerOpen] = useState(false);
+  const [orderType, setOrderType] = useState("order");
+
   const [selectedImage, setSelectedImage] = useState<{
     src: string;
     index: number;
@@ -2659,7 +2661,7 @@ const ChatWindow = ({
     setDeliveryAddress(deliveryAddress || orderInfo?.address);
 
     setDeliveryDate(checkDay(jours[new Date().getDay() - 1])?.activeDay);
-
+    setOrderType("order")
     // Frais de livraison
     setDeliveryFee(deliveryFee || orderInfo?.deliveryFee || 0);
 
@@ -2749,6 +2751,7 @@ const ChatWindow = ({
       setDeliveryAddress(response.data.deliveryAddress || "");
       setDeliveryFee(response.data.deliveryFee || 0);
       setZone(response.data.zone || "");
+      setOrderType(response.data.orderType || "order");
 
       // Date de livraison : utiliser celle de la commande ou la date du jour par défaut
       if (response.data.deliveryDay) {
@@ -2853,7 +2856,7 @@ const ChatWindow = ({
         deliveryDate: deliveryDate || undefined,
         orderNote,
         zone,
-        orderType: total <= 10 ? "rechange" : "order",
+        orderType: orderType || (total <= 10 ? "rechange" : "order"),
       };
 
       const response = await orderService.createOrder(orderData);
@@ -3013,6 +3016,7 @@ const ChatWindow = ({
         clientName: clientName || undefined,
         orderNote,
         zone,
+        orderType,
       };
 
       if (
@@ -4599,15 +4603,19 @@ const ChatWindow = ({
                 </Select>
               </div>
               <div className="space-y-2 w-6/12 ">
-                <Label>Frais de livraison (FCFA)</Label>
-                <Input
-                  type="number"
-                  value={deliveryFee || ""}
-                  onChange={(e) =>
-                    setDeliveryFee(parseInt(e.target.value) || 0)
-                  }
-                  placeholder="0"
-                />
+                <Label>Type de commande</Label>
+                <Select
+                  onValueChange={(value) => setOrderType(value)}
+                  value={orderType}
+                >
+                   <SelectTrigger>
+                    <SelectValue placeholder="Sélectionner le type" />
+                  </SelectTrigger>
+                  <SelectContent className="w-full">
+                    <SelectItem value={"order"}>Livraison</SelectItem>
+                    <SelectItem value={"rechange"}>Echange</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

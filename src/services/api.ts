@@ -64,6 +64,7 @@ export interface ZonesResponse {
 }
 
 export interface Order {
+  orderType?: string;
   motif?: MotifItem;
   driver?: DriverItem;
   zone?: string;
@@ -996,6 +997,7 @@ export const orderService = {
     if (data.driver) {
       formData.append("driver", data.driver);
     }
+    
     if (data.orderType) {
       formData.append("orderType", data.orderType);
     }
@@ -1067,6 +1069,10 @@ export const orderService = {
     }
     if (data.zone) {
       formData.append("zone", data.zone);
+    }
+
+    if (data.orderType) {
+      formData.append("orderType", data.orderType);
     }
 
     const response = await apiClient.put<{ data: Order }>(

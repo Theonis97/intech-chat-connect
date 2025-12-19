@@ -54,6 +54,7 @@ function CreateOrder(props) {
   const [clientName, setClientName] = useState("");
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [currentOrder, setCurrentOrder] = useState(props.currentOrder);
+  const [orderType, setOrderType] = useState("order");
 
   const getZones = async () => {
     try {
@@ -208,6 +209,7 @@ function CreateOrder(props) {
         deliveryDate: deliveryDate || undefined,
         orderNote,
         zone,
+        orderType,
       };
 
       const response = await orderService.createOrder(orderData);
@@ -553,13 +555,19 @@ function CreateOrder(props) {
               </Select>
             </div>
             <div className="space-y-2 w-6/12 ">
-              <Label>Frais de livraison (FCFA)</Label>
-              <Input
-                type="number"
-                value={deliveryFee || ""}
-                onChange={(e) => setDeliveryFee(parseInt(e.target.value) || 0)}
-                placeholder="0"
-              />
+              <Label>Type de commande</Label>
+              <Select
+                onValueChange={(value) => setOrderType(value)}
+                value={orderType}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Sélectionner le type" />
+                </SelectTrigger>
+                <SelectContent className="w-full">
+                  <SelectItem value={"order"}>Livraison</SelectItem>
+                  <SelectItem value={"rechange"}>Echange</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
