@@ -635,6 +635,10 @@ const ConversationList = ({
           onOpenChange={setIsOrderListOpen}
           onSelectOrder={(order) => {
             // Optionnel : gérer la sélection d'une commande
+            if(order.conversation) {
+              onSelect(order.conversation);
+              setIsOrderListOpen(false)
+            }
             console.log("Commande sélectionnée:", order);
           }}
         />

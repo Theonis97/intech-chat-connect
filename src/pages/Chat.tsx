@@ -522,18 +522,20 @@ const Chat = () => {
             // Incrémenter le compteur seulement si le message vient du contact ET que la conversation n'est pas active
             const shouldIncrementUnread =
               isFromContact && selectedConversation !== msg.conversation;
-            const newUnreadCount = !isFromContact && msg.user
-              ? 0
-              : shouldIncrementUnread
-              ? conversation.unread + 1
-              : conversation.unread;
+            const newUnreadCount =
+              !isFromContact && msg.user
+                ? 0
+                : shouldIncrementUnread
+                ? conversation.unread + 1
+                : conversation.unread;
 
             // Si le compteur est incrémenté, mettre le statut à "closed"
-            const newStatus = !isFromContact && msg.user
-              ? "open"
-              : shouldIncrementUnread
-              ? "closed"
-              : conversation.status;
+            const newStatus =
+              !isFromContact && msg.user
+                ? "open"
+                : shouldIncrementUnread
+                ? "closed"
+                : conversation.status;
 
             if (shouldIncrementUnread) setTotalUnread(totalUnread + 1);
 
@@ -702,7 +704,13 @@ const Chat = () => {
             tags: updatedTags,
           };
 
-          setTags((prev) => prev.map((tag) => tag.id === tagId ? { ...tag, count: isTagged ? tag.count - 1 : tag.count + 1 } : tag));
+          setTags((prev) =>
+            prev.map((tag) =>
+              tag.id === tagId
+                ? { ...tag, count: isTagged ? tag.count - 1 : tag.count + 1 }
+                : tag
+            )
+          );
 
           // Mettre à jour le cache
           cacheService.updateCachedConversation(conversationId, updatedConv);
@@ -774,26 +782,41 @@ const Chat = () => {
 
         if (exists) {
           console.log("✅ La conversation existe déjà, pas besoin de la créer");
-        const newConversation = prev.find((conv) => conv.id === socketMessage.conversation);
-        if (newConversation) {
-          newConversation.lastMessage = socketMessage.content || socketMessage.caption || socketMessage.type || "";
-          newConversation.timestamp = formatRelativeTime(socketMessage.createdAt);
-          newConversation.unread = ((isFromContact && isNotSelected)|| (!socketMessage.user) )? 1 : 0;
-          newConversation.status = ((isFromContact && isNotSelected)|| (!socketMessage.user) )? "closed" : "open";
-          newConversation.tags = convData.tags?.map((tag) => tag.name) || [];
-          newConversation.lastProduct = socketMessage.conversationData.lastProduct;
-        }
-          
+          const newConversation = prev.find(
+            (conv) => conv.id === socketMessage.conversation
+          );
+          if (newConversation) {
+            newConversation.lastMessage =
+              socketMessage.content ||
+              socketMessage.caption ||
+              socketMessage.type ||
+              "";
+            newConversation.timestamp = formatRelativeTime(
+              socketMessage.createdAt
+            );
+            newConversation.unread =
+              (isFromContact && isNotSelected) || !socketMessage.user ? 1 : 0;
+            newConversation.status =
+              (isFromContact && isNotSelected) || !socketMessage.user
+                ? "closed"
+                : "open";
+            newConversation.tags = convData.tags?.map((tag) => tag.name) || [];
+            newConversation.lastProduct =
+              socketMessage.conversationData.lastProduct;
+          }
+
           return [newConversation, ...prev];
         }
-
-      
 
         const newConversation: Conversation = {
           id: convData._id,
           name: convData.contact.name,
           phone: convData.contact.phone,
-          lastMessage: socketMessage.content || socketMessage.caption || socketMessage.type || "",
+          lastMessage:
+            socketMessage.content ||
+            socketMessage.caption ||
+            socketMessage.type ||
+            "",
           timestamp: formatRelativeTime(socketMessage.createdAt),
           unread: isFromContact && isNotSelected ? 1 : 0,
           status: isFromContact && isNotSelected ? "closed" : "open",
@@ -1065,6 +1088,58 @@ const Chat = () => {
       });
     }
   };
+
+  const getOneConversation = async (id) => {
+    localStorage.setItem("convId", id);
+    setSelectedConversation(id);
+    // Trouver la conversation sélectionnée
+    let selectedConv = (selectedTag ? tagConversations : conversations).find(
+      (conv) => conv.id === id
+    );
+
+    if(!selectedConv) {
+      const conv = await conversationService.getConversation(id) 
+      selectedConv = mapAPIConversationToUI(conv.data)
+    }
+
+
+    setCurrentConversation(selectedConv);
+    // Si la conversation a des messages non lus ou si le statut est "closed", appeler l'API
+    if (
+      selectedConv &&
+      (selectedConv.unread > 0 || selectedConv.status === "closed")
+    ) {
+      setTotalUnread(totalUnread > 0 ? totalUnread - 1 : totalUnread);
+
+      try {
+        await conversationService.updateConversation(id, {
+          unreadCount: 0,
+          status: "open",
+          updatedAt: selectedConv.updatedAt,
+        });
+      } catch (error) {
+        console.error(
+          "Erreur lors de la mise à jour de la conversation:",
+          error
+        );
+        // Continuer quand même avec la mise à jour locale
+      }
+    }
+    // Remettre le compteur de non lus à 0 et le statut à "open" dans l'état local
+    (selectedTag ? setTagConversations : setConversations)((prev) =>
+      prev.map((conv) =>
+        conv.id === id ? { ...conv, unread: 0, status: "open" as const } : conv
+      )
+    );
+
+    // Mettre à jour le cache
+    if (id && !selectedTag) {
+      cacheService.updateCachedConversation(id, {
+        unread: 0,
+        status: "open",
+      });
+    }
+  };
   // Sur mobile, afficher soit la liste soit la conversation, pas les deux
   // Sur desktop, afficher les deux côte à côte
   const showConversationList = !isMobile || !currentConversation;
@@ -1078,50 +1153,7 @@ const Chat = () => {
           allConversations={conversations}
           selectedId={selectedConversation}
           count={ordersCount}
-          onSelect={async (id) => {
-            localStorage.setItem("convId", id);
-            setSelectedConversation(id);
-            // Trouver la conversation sélectionnée
-            const selectedConv = (selectedTag ? tagConversations : conversations).find((conv) => conv.id === id);
-            setCurrentConversation(selectedConv);
-            // Si la conversation a des messages non lus ou si le statut est "closed", appeler l'API
-            if (
-              selectedConv &&
-              (selectedConv.unread > 0 || selectedConv.status === "closed")
-            ) {
-              setTotalUnread(totalUnread > 0 ? totalUnread - 1 : totalUnread);
-
-              try {
-                await conversationService.updateConversation(id, {
-                  unreadCount: 0,
-                  status: "open",
-                  updatedAt: selectedConv.updatedAt,
-                });
-              } catch (error) {
-                console.error(
-                  "Erreur lors de la mise à jour de la conversation:",
-                  error
-                );
-                // Continuer quand même avec la mise à jour locale
-              }
-            }
-            // Remettre le compteur de non lus à 0 et le statut à "open" dans l'état local
-            (selectedTag ? setTagConversations : setConversations)((prev) =>
-              prev.map((conv) =>
-                conv.id === id
-                  ? { ...conv, unread: 0, status: "open" as const }
-                  : conv
-              )
-            );
-
-            // Mettre à jour le cache
-            if (id && !selectedTag) {
-              cacheService.updateCachedConversation(id, {
-                unread: 0,
-                status: "open",
-              });
-            }
-          }}
+          onSelect={getOneConversation}
           activeFilter={activeFilter}
           onFilterChange={(filter) => {
             setActiveFilter(filter);
@@ -1164,8 +1196,8 @@ const Chat = () => {
           totalUnread={totalUnread}
           setTotalUnread={(val: number) => setTotalUnread(val)}
           onOrderCreated={handleOrderCreated}
-
-        />)}
+        />
+      )}
       {showChatWindow && (!isMobile || currentConversation) && (
         <ChatWindow
           conversation={currentConversation}

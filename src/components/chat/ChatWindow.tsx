@@ -2661,7 +2661,7 @@ const ChatWindow = ({
     setDeliveryAddress(deliveryAddress || orderInfo?.address);
 
     setDeliveryDate(checkDay(jours[new Date().getDay() - 1])?.activeDay);
-    setOrderType("order")
+    setOrderType("order");
     // Frais de livraison
     setDeliveryFee(deliveryFee || orderInfo?.deliveryFee || 0);
 
@@ -3127,7 +3127,7 @@ const ChatWindow = ({
         )}
         <Avatar className="h-10 w-10 flex-shrink-0">
           <AvatarFallback className="bg-primary text-primary-foreground">
-            {conversation.name.substring(0, 2).toUpperCase()}
+            {conversation.name?.substring(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
 
@@ -4608,12 +4608,13 @@ const ChatWindow = ({
                   onValueChange={(value) => setOrderType(value)}
                   value={orderType}
                 >
-                   <SelectTrigger>
+                  <SelectTrigger>
                     <SelectValue placeholder="Sélectionner le type" />
                   </SelectTrigger>
                   <SelectContent className="w-full">
                     <SelectItem value={"order"}>Livraison</SelectItem>
                     <SelectItem value={"rechange"}>Echange</SelectItem>
+                    <SelectItem value={"urgent"}>Urgence</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

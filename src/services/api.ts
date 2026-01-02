@@ -231,6 +231,10 @@ export interface ConversationsResponse {
   totalPages: number;
 }
 
+export interface ConversationResponse {
+  data: Conversation;
+}
+
 // Interfaces pour les messages
 export interface FacebookGraphMessageResponse {
   messaging_product: string;
@@ -548,6 +552,17 @@ export const conversationService = {
       {
         params,
       }
+    );
+
+    return response.data;
+  },
+
+  /**
+   * Récupère une conversation
+   */
+  async getConversation(conversationId: string): Promise<ConversationResponse> {
+    const response = await apiClient.get<ConversationResponse>(
+      "/api/conversation/" + conversationId + "/"
     );
 
     return response.data;
@@ -997,7 +1012,7 @@ export const orderService = {
     if (data.driver) {
       formData.append("driver", data.driver);
     }
-    
+
     if (data.orderType) {
       formData.append("orderType", data.orderType);
     }

@@ -566,6 +566,8 @@ function CreateOrder(props) {
                 <SelectContent className="w-full">
                   <SelectItem value={"order"}>Livraison</SelectItem>
                   <SelectItem value={"rechange"}>Echange</SelectItem>
+                  <SelectItem value={"urgent"}>Urgence</SelectItem>
+
                 </SelectContent>
               </Select>
             </div>
