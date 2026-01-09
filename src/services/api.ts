@@ -1217,6 +1217,45 @@ export const socketService = {
 };
 
 /**
+ * Service pour la gestion des logs de session
+ */
+export const logService = {
+  /**
+   * Enregistre un log de connexion ou de déconnexion
+   */
+  async logSession(userId: string, type: "connexion" | "deconnexion"): Promise<void> {
+    const formData = new FormData();
+
+    if (type) {
+      formData.append("action", type);
+    }
+    await apiClient.put(`/api/log/${userId}/`, formData);
+  },
+
+  /**
+   * Enregistre un log de déconnexion avec fetch et keepalive (pour la fermeture de l'application)
+   */
+  logDisconnectionSync(userId: string, token: string): void {
+    const formData = new FormData();
+    formData.append("action", "deconnexion");
+
+    // Utiliser fetch avec keepalive pour garantir l'envoi même si la page se ferme
+    // Utiliser apiClient.defaults.baseURL pour obtenir l'URL de base
+    const baseURL = apiClient.defaults.baseURL || "https://intechgabon.com";
+    fetch(`${baseURL}/api/log/${userId}/`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+      keepalive: true,
+    }).catch((error) => {
+      console.error("Erreur lors de l'enregistrement du log de déconnexion:", error);
+    });
+  },
+};
+
+/**
  * Fonctions utilitaires pour les appels API
  */
 export const api = {
