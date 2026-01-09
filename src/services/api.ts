@@ -469,6 +469,23 @@ export const userService = {
 
     return updatedUser as User;
   },
+
+    /**
+   * Met à jour le profil utilisateur
+   */
+    async getProfile(userId: string): Promise<User> {
+     
+      // Axios gère automatiquement le Content-Type pour FormData via l'intercepteur
+      const response = await apiClient.get<User>(
+        `/api/user/${userId}/`,
+      );
+      const updatedUser = response.data?.data;
+  
+      // Mettre à jour les informations utilisateur dans localStorage
+      localStorage.setItem("intechChatUser", JSON.stringify(updatedUser));
+  
+      return updatedUser as User;
+    },
 };
 
 /**

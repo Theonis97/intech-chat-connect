@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { MessageCircle, Loader2, Download } from "lucide-react";
-import { authService } from "@/services/api";
+import { authService, userService } from "@/services/api";
 import { usePWA } from "@/hooks/usePWA";
 
 const Login = () => {
@@ -13,6 +13,7 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isLoading1, setIsLoading1] = useState(true);
+  const [query] = useSearchParams();
 
   const [isInstalling, setIsInstalling] = useState(false);
   const navigate = useNavigate();
@@ -70,9 +71,21 @@ const Login = () => {
     }
   };
   const checkLogin = async () => {
+    if (query.get("account") && query.get("conversation") && query.get("token")) {
+      localStorage.setItem("activeWhatsAppAccount", query.get("account") || "");
+      localStorage.setItem("convId", query.get("conversation") || "");
+      localStorage.setItem("intechChatToken", query.get("token") || "");
+      localStorage.setItem("isLogin", "true");
+      if(query.get("user")) {
+      const user = await userService.getProfile(query.get("user") || "");
+     
+      }
+    }
+    setTimeout(async () => {
     const isLogin = await authService.isAuthenticated();
+
     if (isLogin) navigate("/chat");
-    setIsLoading1(false);
+    setIsLoading1(false);},1000)
   };
 
   useEffect(() => {

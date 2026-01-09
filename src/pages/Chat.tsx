@@ -619,9 +619,9 @@ const Chat = () => {
       conversations.length
     ) {
       const id = localStorage.getItem("convId") || conversations[0].id;
-      setSelectedConversation(id);
-      const convert = conversations.find((conv) => conv.id === id);
-      if (convert) setCurrentConversation(convert);
+      if(id)
+      getOneConversation(id);
+      localStorage.removeItem("isLogin");
     }
     setIsLoading1(false);
   }, [isMobile, conversations]);
@@ -636,8 +636,9 @@ const Chat = () => {
     if (navEntry?.type === "reload") {
       if (selectedConversation)
         localStorage.setItem("convId", selectedConversation);
-    } else {
+    } else if(!localStorage.getItem("isLogin")) {
       localStorage.removeItem("convId");
+      
     }
   }, [selectedConversation]);
 
