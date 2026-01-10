@@ -16,18 +16,18 @@ export const useSessionLogs = () => {
         return;
       }
 
-      // Vérifier si c'est un rafraîchissement ou une nouvelle session
-      const isRefresh = sessionStorage.getItem("sessionActive") === "true";
+      // // Vérifier si c'est un rafraîchissement ou une nouvelle session
+      // const isRefresh = sessionStorage.getItem("sessionActive") === "true";
       
-      // Si c'est un rafraîchissement, ne pas logger la connexion
-      if (isRefresh) {
-        return;
-      }
+      // // Si c'est un rafraîchissement, ne pas logger la connexion
+      // if (isRefresh) {
+      //   return;
+      // }
 
       // Si on a déjà loggé la connexion, ne pas le refaire
-      if (hasLoggedConnection.current) {
-        return;
-      }
+      // if (hasLoggedConnection.current) {
+      //   return;
+      // }
 
       // Marquer la session comme active dans sessionStorage
       sessionStorage.setItem("sessionActive", "true");
@@ -56,9 +56,7 @@ export const useSessionLogs = () => {
 
     // Logger la déconnexion quand l'utilisateur ferme l'application
     const handleBeforeUnload = () => {
-      if (!hasLoggedConnection.current) {
-        return;
-      }
+    
 
       // Récupérer l'ID utilisateur depuis sessionStorage ou authService
       const user = authService.getUser();
