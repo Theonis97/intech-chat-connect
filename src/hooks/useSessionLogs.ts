@@ -87,7 +87,19 @@ export const useSessionLogs = () => {
     }, 500);
 
     // Écouter l'événement beforeunload
-    window.addEventListener("pagehide", handleBeforeUnload);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        handleBeforeUnload();
+      }
+      if (document.visibilityState === "visible") {
+        logConnection();
+      }
+    });
+    window.addEventListener("pagehide", (event) => {
+      if (!event.persisted) {
+        handleBeforeUnload();
+      }
+    });
 
     // Nettoyer lors du démontage du composant
     return () => {
