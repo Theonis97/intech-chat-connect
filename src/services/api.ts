@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "https://intechgabon.com";
+const API_BASE_URL = "http://localhost:3003";
 
 export interface WhatsAppAccount {
   _id: string;
