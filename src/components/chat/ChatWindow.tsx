@@ -2857,6 +2857,7 @@ const ChatWindow = ({
         orderNote,
         zone,
         orderType: orderType || (total <= 10 ? "rechange" : "order"),
+        canal: account.canal
       };
 
       const response = await orderService.createOrder(orderData);
@@ -3032,9 +3033,11 @@ const ChatWindow = ({
         } else {
           updateData.status = "pending";
         }
+        const account = getActiveAccount();
 
         updateData.account = currentOrder.account;
         updateData.conversation = currentOrder.conversation;
+        updateData.canal = account.canal;
 
         const response = await orderService.createOrder(
           updateData as CreateOrderRequest

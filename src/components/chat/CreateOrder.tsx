@@ -210,6 +210,7 @@ function CreateOrder(props) {
         orderNote,
         zone,
         orderType,
+        canal: account?.canal
       };
 
       const response = await orderService.createOrder(orderData);

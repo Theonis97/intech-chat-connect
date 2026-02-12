@@ -1,8 +1,9 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "http://localhost:3003";
+const API_BASE_URL = "https://intechgabon.com";
 
 export interface WhatsAppAccount {
+  canal?: string;
   _id: string;
   name: string;
   phone: string;
@@ -109,6 +110,7 @@ export interface CreateOrderRequest {
   orderNote?: string;
   zone: string;
   orderType?: string;
+  canal?: string;
 }
 
 export interface UpdateOrderRequest {
@@ -132,6 +134,7 @@ export interface UpdateOrderRequest {
   orderNote?: string;
   account?: string;
   conversation?: string;
+  canal?: string;
 }
 
 export interface User {
@@ -1000,6 +1003,7 @@ export const orderService = {
     if (data.message) formData.append("message", data.message);
     formData.append("account", data.account);
     formData.append("total", String(data.total));
+    if (data.canal) formData.append("canal", data.canal);
 
     if (data.deliveryAddress) {
       formData.append("deliveryAddress", data.deliveryAddress);
