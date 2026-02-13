@@ -865,7 +865,7 @@ const ChatWindow = ({
 
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [orderItems, setOrderItems] = useState<
-    Array<{ product: string; quantity: number; price: number; code?: string }>
+    Array<{ product: string; quantity: number; price: number; code?: string, name?: string  }>
   >([]);
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [deliveryFee, setDeliveryFee] = useState(0);
@@ -2688,6 +2688,7 @@ const ChatWindow = ({
                   price: parseInt(product.min_price || "0"),
                   quantity: 1,
                   code: product.code,
+                  name: product.name,
                 },
               ]
         );
@@ -2832,7 +2833,7 @@ const ChatWindow = ({
         const product = products.find((p) => p._id === item.product);
         return {
           productId: item.product,
-          productName: product?.name || "Produit inconnu",
+          productName: product?.name || item.name || "Produit inconnu",
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
@@ -2996,7 +2997,7 @@ const ChatWindow = ({
         const product = products.find((p) => p._id === item.product);
         return {
           productId: item.product,
-          productName: product?.name || "Produit inconnu",
+          productName: product?.name || item.name || "Produit inconnu",
           quantity: item.quantity,
           price: item.price,
           total: item.price * item.quantity,
