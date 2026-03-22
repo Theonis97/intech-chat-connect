@@ -141,6 +141,13 @@ const Chat = () => {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [unreadConversations, setUnreadConversations] = useState<Conversation[]>(
+    []
+  );
+  const [unreadCurrentPage, setUnreadCurrentPage] = useState(1);
+  const [unreadHasMore, setUnreadHasMore] = useState(true);
+  const [isLoadingUnread, setIsLoadingUnread] = useState(false);
+  const [isLoadingMoreUnread, setIsLoadingMoreUnread] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [ordersCount, setOrdersCount] = useState(0);
@@ -353,6 +360,65 @@ const Chat = () => {
       }
     },
     [getActiveAccountId, tags, toast]
+  );
+
+  // Charger les conversations non lues avec pagination dédiée
+  const loadUnreadConversations = useCallback(
+    async (page: number = 1, reset: boolean = false, search?: string) => {
+      const accountId = getActiveAccountId();
+      if (!accountId) {
+        toast({
+          title: "Erreur",
+          description: "Aucun compte WhatsApp actif trouvé.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      try {
+        if (reset) {
+          setIsLoadingUnread(true);
+        } else {
+          setIsLoadingMoreUnread(true);
+        }
+
+        const response = await conversationService.getConversations(
+          accountId,
+          page,
+          100,
+          search,
+          undefined,
+          true
+        );
+
+        const newUnreadConversations: Conversation[] = response.data.map(
+          mapAPIConversationToUI
+        );
+
+        if (reset) {
+          setUnreadConversations(newUnreadConversations);
+        } else {
+          setUnreadConversations((prev) => [...prev, ...newUnreadConversations]);
+        }
+
+        setUnreadCurrentPage(page);
+        setUnreadHasMore(page < response.totalPages);
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Une erreur est survenue lors du chargement des conversations non lues";
+        toast({
+          title: "Erreur",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoadingUnread(false);
+        setIsLoadingMoreUnread(false);
+      }
+    },
+    [getActiveAccountId, toast]
   );
 
   useEffect(() => {
@@ -954,6 +1020,17 @@ const Chat = () => {
 
   // Gérer le scroll infini pour charger plus de conversations
   const handleLoadMore = useCallback(() => {
+    if (activeFilter === "unread") {
+      if (!isLoadingMoreUnread && unreadHasMore) {
+        loadUnreadConversations(
+          unreadCurrentPage + 1,
+          false,
+          searchQuery.trim() || undefined
+        );
+      }
+      return;
+    }
+
     if (!isLoadingMore && hasMore) {
       loadConversations(
         currentPage + 1,
@@ -961,7 +1038,18 @@ const Chat = () => {
         searchQuery.trim() || undefined
       );
     }
-  }, [currentPage, hasMore, isLoadingMore, loadConversations, searchQuery]);
+  }, [
+    activeFilter,
+    currentPage,
+    hasMore,
+    isLoadingMore,
+    isLoadingMoreUnread,
+    loadConversations,
+    loadUnreadConversations,
+    searchQuery,
+    unreadCurrentPage,
+    unreadHasMore,
+  ]);
 
   // Gérer le scroll infini pour charger plus de conversations par tag
   const handleLoadMoreTagConversations = useCallback(() => {
@@ -1017,6 +1105,9 @@ const Chat = () => {
     if (activeFilter === "tags" && selectedTag) {
       return tagConversations;
     }
+    if (activeFilter === "unread") {
+      return unreadConversations;
+    }
     // Sinon, utiliser le filtrage normal
     return normalizedConversations.filter((conv) => {
       if (activeFilter === "all" && !selectedTag) return true;
@@ -1024,7 +1115,22 @@ const Chat = () => {
       if (activeFilter === "open") return conv.status === "open";
       return true;
     });
-  }, [normalizedConversations, activeFilter, selectedTag, tagConversations]);
+  }, [
+    normalizedConversations,
+    activeFilter,
+    selectedTag,
+    tagConversations,
+    unreadConversations,
+  ]);
+
+  useEffect(() => {
+    if (activeFilter === "unread") {
+      setUnreadConversations([]);
+      setUnreadCurrentPage(1);
+      setUnreadHasMore(true);
+      loadUnreadConversations(1, true, searchQuery.trim() || undefined);
+    }
+  }, [activeFilter, loadUnreadConversations, searchQuery]);
 
   // // Réinitialiser le flag de nouvelle conversation après un court délai
   useEffect(() => {
@@ -1164,6 +1270,11 @@ const Chat = () => {
               setTagCurrentPage(1);
               setTagHasMore(true);
             }
+            if (filter !== "unread") {
+              setUnreadConversations([]);
+              setUnreadCurrentPage(1);
+              setUnreadHasMore(true);
+            }
           }}
           tags={tags}
           selectedTag={selectedTag}
@@ -1179,14 +1290,24 @@ const Chat = () => {
             const val = searchQuery || (query ?? "");
             // setSearchQuery(val);
             if (val.trim()) {
-              loadConversations(1, true, val);
+              if (activeFilter === "unread") {
+                loadUnreadConversations(1, true, val);
+              } else {
+                loadConversations(1, true, val);
+              }
             } else {
-              loadConversations(1, true);
+              if (activeFilter === "unread") {
+                loadUnreadConversations(1, true);
+              } else {
+                loadConversations(1, true);
+              }
             }
           }}
-          isLoading={isLoading}
-          isLoadingMore={isLoadingMore}
-          hasMore={hasMore}
+          isLoading={activeFilter === "unread" ? isLoadingUnread : isLoading}
+          isLoadingMore={
+            activeFilter === "unread" ? isLoadingMoreUnread : isLoadingMore
+          }
+          hasMore={activeFilter === "unread" ? unreadHasMore : hasMore}
           onLoadMore={handleLoadMore}
           isLoadingTagConversations={isLoadingTagConversations}
           isLoadingMoreTagConversations={isLoadingMoreTagConversations}

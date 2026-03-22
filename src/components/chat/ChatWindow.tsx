@@ -161,6 +161,22 @@ interface Attachment {
   waveform?: number[];
 }
 
+const hasRenderableMessageContent = (msg: Message): boolean => {
+  const hasText = typeof msg.text === "string" && msg.text.trim().length > 0;
+  const hasCode = typeof msg.code === "string" && msg.code.trim().length > 0;
+  const hasAttachments =
+    Array.isArray(msg.attachments) &&
+    msg.attachments.some(
+      (attachment) =>
+        Boolean(attachment?.url) ||
+        Boolean(attachment?.preview) ||
+        Boolean(attachment?.file) ||
+        attachment?.type === "audio"
+    );
+
+  return hasText || hasCode || hasAttachments;
+};
+
 // Interface pour les métadonnées de lien
 interface LinkPreviewData {
   source_url?: string;
@@ -1059,24 +1075,43 @@ const ChatWindow = ({
       });
 
     const date = new Date(dateString);
-    const now = new Date();
-    const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-
-    // Si c'est aujourd'hui, afficher l'heure
-    if (diffInSeconds < 86400 && date.getDate() === now.getDate()) {
-      return date.toLocaleTimeString("fr-FR", {
+    if (Number.isNaN(date.getTime())) {
+      return new Date().toLocaleTimeString("fr-FR", {
         hour: "2-digit",
         minute: "2-digit",
       });
     }
 
-    // Si c'est hier
-    if (diffInSeconds < 172800 && date.getDate() === now.getDate() - 1) {
-      return "Hier";
+    const now = new Date();
+
+    const isSameCalendarDay = (a: Date, b: Date) =>
+      a.getDate() === b.getDate() &&
+      a.getMonth() === b.getMonth() &&
+      a.getFullYear() === b.getFullYear();
+
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+
+    const formattedHour = date.toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    // Si c'est aujourd'hui, afficher l'heure
+    if (isSameCalendarDay(date, now)) {
+      return formattedHour;
+    }
+
+    // Si c'est hier, afficher "Hier à HH:mm"
+    if (isSameCalendarDay(date, yesterday)) {
+      return `Hier à ${formattedHour}`;
     }
 
     // Sinon, afficher la date
-    return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    return `${date.toLocaleDateString("fr-FR", {
+      day: "numeric",
+      month: "short",
+    })} à ${formattedHour}`;
   };
 
   // Fonction pour mapper les messages API vers le format UI
@@ -1163,6 +1198,8 @@ const ChatWindow = ({
     },
     [toast]
   );
+
+  const visibleMessages = messages.filter(hasRenderableMessageContent);
 
   // Charger les messages initiaux
   const loadInitialMessages = useCallback(async () => {
@@ -3297,7 +3334,7 @@ const ChatWindow = ({
         )}
 
         {/* Message indiquant qu'il n'y a plus de messages */}
-        {!isLoadingInitial && !hasMoreMessages && messages.length > 10 && (
+        {!isLoadingInitial && !hasMoreMessages && visibleMessages.length > 10 && (
           <div className="flex justify-center py-2">
             <span className="text-xs text-muted-foreground">
               Aucun message plus ancien
@@ -3306,14 +3343,14 @@ const ChatWindow = ({
         )}
 
         {/* Message vide */}
-        {!isLoadingInitial && messages.length === 0 && (
+        {!isLoadingInitial && visibleMessages.length === 0 && (
           <div className="flex justify-center items-center h-full">
             <span className="text-muted-foreground">Aucun message</span>
           </div>
         )}
 
         {!isLoadingInitial &&
-          messages.map((msg, index) => {
+          visibleMessages.map((msg, index) => {
             // Pour l'instant, on affiche le séparateur seulement pour le premier message
             const showDateSeparator = index === 0;
 

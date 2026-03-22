@@ -551,7 +551,8 @@ export const conversationService = {
     page: number = 1,
     limit: number = 300,
     searchQuery?: string,
-    tag?: string
+    tag?: string,
+    unread?: boolean
   ): Promise<ConversationsResponse> {
     const params: Record<string, string | number> = {
       account: accountId,
@@ -565,6 +566,9 @@ export const conversationService = {
 
     if (tag) {
       params.tag = tag;
+    }
+    if (unread) {
+      params.unread = 1;
     }
 
     const response = await apiClient.get<ConversationsResponse>(

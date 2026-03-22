@@ -167,6 +167,25 @@ const ConversationList = ({
     onLoadMoreTagConversations,
   ]);
 
+  // Auto-chargement: si la liste est trop courte pour scroller, charger la page suivante.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !onLoadMore || isLoadingMore || !hasMore) return;
+    if (activeFilter === "tags" && selectedTag) return;
+
+    const needMoreToEnableScroll = container.scrollHeight <= container.clientHeight;
+    if (needMoreToEnableScroll) {
+      onLoadMore();
+    }
+  }, [
+    conversations.length,
+    hasMore,
+    isLoadingMore,
+    onLoadMore,
+    activeFilter,
+    selectedTag,
+  ]);
+
   // Récupérer le compte actif
   const getActiveAccount = () => {
     const user = authService.getUser();
