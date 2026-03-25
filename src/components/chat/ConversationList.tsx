@@ -125,6 +125,11 @@ const ConversationList = ({
   const [ordersCount, setOrdersCount] = useState(count || 0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const hasAutoLoadedOnceRef = useRef(false);
+
+  useEffect(() => {
+    hasAutoLoadedOnceRef.current = false;
+  }, [activeFilter, selectedTag, searchQuery]);
 
   // Gérer le scroll infini
   useEffect(() => {
@@ -170,20 +175,35 @@ const ConversationList = ({
   // Auto-chargement: si la liste est trop courte pour scroller, charger la page suivante.
   useEffect(() => {
     const container = scrollContainerRef.current;
-    if (!container || !onLoadMore || isLoadingMore || !hasMore) return;
+    if (
+      !container ||
+      !onLoadMore ||
+      isLoading || // éviter de déclencher pendant le chargement initial
+      isLoadingMore ||
+      !hasMore ||
+      hasAutoLoadedOnceRef.current
+    )
+      return;
     if (activeFilter === "tags" && selectedTag) return;
 
-    const needMoreToEnableScroll = container.scrollHeight <= container.clientHeight;
+    // Éviter d'appeler onLoadMore si la liste est vide (rafraîchissement / changement d'onglet)
+    if (conversations.length === 0) return;
+
+    const needMoreToEnableScroll =
+      container.scrollHeight <= container.clientHeight;
     if (needMoreToEnableScroll) {
+      hasAutoLoadedOnceRef.current = true;
       onLoadMore();
     }
   }, [
     conversations.length,
     hasMore,
+    isLoading,
     isLoadingMore,
     onLoadMore,
     activeFilter,
     selectedTag,
+    searchQuery,
   ]);
 
   // Récupérer le compte actif
@@ -245,7 +265,6 @@ const ConversationList = ({
   ).length;
 
   const filters = [
-    { id: "all" as const, label: "Toutes" },
     {
       id: "unread" as const,
       label: `Non lus (${
@@ -253,6 +272,7 @@ const ConversationList = ({
       })`,
     },
     { id: "open" as const, label: `Ouvert` },
+    { id: "all" as const, label: "Toutes" },
     { id: "tags" as const, label: "Étiquettes" },
   ];
   //(${openCount})
@@ -585,7 +605,7 @@ const ConversationList = ({
                                 : conversation.unread}
                             </Badge>
                           )}
-                          {conversation.status === "open" && (
+                          {conversation.status === "open" && conversation.unread === 0 && (
                             <Badge className="bg-chat-status-badge text-white text-xs">
                               Ouvert
                             </Badge>
