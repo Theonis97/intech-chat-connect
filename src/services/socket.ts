@@ -165,6 +165,8 @@ export interface SocketMessage {
     }>;
     createdAt?: string;
     updatedAt?: string;
+    isOrder?: boolean;
+
   };
   isAssistant?: boolean,
   isUser?:boolean,

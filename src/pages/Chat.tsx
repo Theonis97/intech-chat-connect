@@ -30,7 +30,11 @@ moment.locale("fr");
 
 export interface Conversation {
   updatedAt?: string;
+  createdAt?: string;
   lastProduct?: string;
+  isOrder?: boolean;
+  deliveryAdressText?: string;
+  deliveryZone?: string;
   id: string;
   name: string;
   phone: string;
@@ -84,6 +88,14 @@ const mapAPIConversationToUI = (apiConv: APIConversation): Conversation => {
     phone: apiConv.contact.phone,
     lastMessage: lastMessageContent,
     lastProduct: apiConv.lastProduct,
+    isOrder: (apiConv as unknown as { isOrder?: boolean })?.isOrder || false,
+    deliveryAdressText:
+      (apiConv as unknown as { deliveryAdressText?: string })
+        ?.deliveryAdressText || "",
+    deliveryZone:
+      (apiConv as unknown as { deliveryZone?: string })?.deliveryZone || "",
+    updatedAt: apiConv.updatedAt,
+    createdAt: apiConv.createdAt,
     timestamp: formatRelativeTime(apiConv.updatedAt || apiConv.createdAt),
     unread: apiConv.unreadCount || 0,
     status: (apiConv.status === "open" ? "open" : "closed") as
@@ -103,6 +115,42 @@ const mapAPITagToUI = (apiTag: APITag): Tag => {
   };
 };
 
+const mergeUniqueConversations = (
+  previous: Conversation[],
+  next: Conversation[]
+) => {
+  const conversationMap = new Map<string, Conversation>();
+
+  [...previous, ...next].forEach((conversation) => {
+    const existingConversation = conversationMap.get(conversation.id);
+    if (!existingConversation) {
+      conversationMap.set(conversation.id, conversation);
+      return;
+    }
+
+    const existingTime =
+      new Date(
+        existingConversation.updatedAt || existingConversation.createdAt || 0
+      ).getTime() || 0;
+    const nextTime =
+      new Date(conversation.updatedAt || conversation.createdAt || 0).getTime() ||
+      0;
+
+    conversationMap.set(
+      conversation.id,
+      nextTime >= existingTime
+        ? { ...existingConversation, ...conversation }
+        : { ...conversation, ...existingConversation }
+    );
+  });
+
+  return Array.from(conversationMap.values()).sort((a, b) => {
+    const aTime = new Date(a.updatedAt || a.createdAt || 0).getTime() || 0;
+    const bTime = new Date(b.updatedAt || b.createdAt || 0).getTime() || 0;
+    return bTime - aTime;
+  });
+};
+
 const Chat = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -114,12 +162,26 @@ const Chat = () => {
   const [currentConversation, setCurrentConversation] =
     useState<Conversation>(null);
   const [activeFilter, setActiveFilter] = useState<
-    "all" | "unread" | "open" | "tags"
-  >("unread");
+    "all" | "unread" | "open" | "tags" | "orders"
+  >(() => {
+    const stored = localStorage.getItem("chatActiveFilter");
+    if (
+      stored === "all" ||
+      stored === "unread" ||
+      stored === "open" ||
+      stored === "tags" ||
+      stored === "orders"
+    ) {
+      return stored;
+    }
+    return "unread";
+  });
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [allConversations, setAllConversations] = useState<Conversation[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
+  const [totalConvOrders, setTotalConvOrders] = useState(0);
+  const [totalOpen, setTotalOpen] = useState(0);
 
   const [newConversationId, setNewConversationId] = useState<string | null>(
     null
@@ -154,6 +216,20 @@ const Chat = () => {
   const [isLoadingUnread, setIsLoadingUnread] = useState(false);
   const [isLoadingMoreUnread, setIsLoadingMoreUnread] = useState(false);
   const unreadFetchKeyRef = useRef<string>("");
+  const [openConversations, setOpenConversations] = useState<Conversation[]>([]);
+  const [openCurrentPage, setOpenCurrentPage] = useState(1);
+  const [openHasMore, setOpenHasMore] = useState(true);
+  const [isLoadingOpen, setIsLoadingOpen] = useState(false);
+  const [isLoadingMoreOpen, setIsLoadingMoreOpen] = useState(false);
+  const openFetchKeyRef = useRef<string>("");
+  const [orderConversations, setOrderConversations] = useState<Conversation[]>(
+    []
+  );
+  const [orderCurrentPage, setOrderCurrentPage] = useState(1);
+  const [orderHasMore, setOrderHasMore] = useState(true);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+  const [isLoadingMoreOrders, setIsLoadingMoreOrders] = useState(false);
+  const orderFetchKeyRef = useRef<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [ordersCount, setOrdersCount] = useState(0);
@@ -167,6 +243,7 @@ const Chat = () => {
   const [isLoadingMoreTagConversations, setIsLoadingMoreTagConversations] =
     useState(false);
   const [tagCounts, setTagCounts] = useState<Map<string, number>>(new Map());
+  const previousOrderFlagsRef = useRef<Map<string, boolean>>(new Map());
 
   const jours = [
     "Lundi",
@@ -236,6 +313,8 @@ const Chat = () => {
           search
         );
         setTotalUnread(response.totalUnread || 0);
+        setTotalConvOrders(response.totalOrders || 0);
+        setTotalOpen(response.totalOpen || 0);
 
         const newConversations: Conversation[] = response.data.map(
           mapAPIConversationToUI
@@ -269,8 +348,12 @@ const Chat = () => {
         } else if (search) {
           setConversations(newConversations);
         } else {
-          setConversations((prev) => [...prev, ...newConversations]);
-          setAllConversations((prev) => [...prev, ...newConversations]);
+          setConversations((prev) =>
+            mergeUniqueConversations(prev, newConversations)
+          );
+          setAllConversations((prev) =>
+            mergeUniqueConversations(prev, newConversations)
+          );
         }
 
         setCurrentPage(page);
@@ -345,7 +428,9 @@ const Chat = () => {
         if (reset) {
           setTagConversations(newTagConversations);
         } else {
-          setTagConversations((prev) => [...prev, ...newTagConversations]);
+          setTagConversations((prev) =>
+            mergeUniqueConversations(prev, newTagConversations)
+          );
         }
 
         setTagCurrentPage(page);
@@ -396,7 +481,7 @@ const Chat = () => {
           undefined,
           true
         );
-
+        
         const newUnreadConversations: Conversation[] = response.data.map(
           mapAPIConversationToUI
         );
@@ -404,7 +489,9 @@ const Chat = () => {
         if (reset) {
           setUnreadConversations(newUnreadConversations);
         } else {
-          setUnreadConversations((prev) => [...prev, ...newUnreadConversations]);
+          setUnreadConversations((prev) =>
+            mergeUniqueConversations(prev, newUnreadConversations)
+          );
         }
 
         setUnreadCurrentPage(page);
@@ -422,6 +509,132 @@ const Chat = () => {
       } finally {
         setIsLoadingUnread(false);
         setIsLoadingMoreUnread(false);
+      }
+    },
+    [getActiveAccountId, toast]
+  );
+
+  const loadOpenConversations = useCallback(
+    async (page: number = 1, reset: boolean = false, search?: string) => {
+      const accountId = getActiveAccountId();
+      if (!accountId) {
+        toast({
+          title: "Erreur",
+          description: "Aucun compte WhatsApp actif trouvÃ©.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      try {
+        if (reset) {
+          setIsLoadingOpen(true);
+        } else {
+          setIsLoadingMoreOpen(true);
+        }
+
+        const response = await conversationService.getConversations(
+          accountId,
+          page,
+          50,
+          search,
+          undefined,
+          false,
+          false,
+          "open"
+        );
+
+        const newOpenConversations: Conversation[] = response.data.map(
+          mapAPIConversationToUI
+        );
+
+        if (reset) {
+          setOpenConversations(newOpenConversations);
+        } else {
+          setOpenConversations((prev) =>
+            mergeUniqueConversations(prev, newOpenConversations)
+          );
+        }
+
+        setOpenCurrentPage(page);
+        setOpenHasMore(page < response.totalPages);
+        setTotalOpen(response.totalOpen || response.total || 0);
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Une erreur est survenue lors du chargement des conversations ouvertes";
+        toast({
+          title: "Erreur",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoadingOpen(false);
+        setIsLoadingMoreOpen(false);
+      }
+    },
+    [getActiveAccountId, toast]
+  );
+
+  const loadOrderConversations = useCallback(
+    async (page: number = 1, reset: boolean = false, search?: string) => {
+      const accountId = getActiveAccountId();
+      if (!accountId) {
+        toast({
+          title: "Erreur",
+          description: "Aucun compte WhatsApp actif trouvÃ©.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      try {
+        if (reset) {
+          setIsLoadingOrders(true);
+        } else {
+          setIsLoadingMoreOrders(true);
+        }
+
+        const response = await conversationService.getConversations(
+          accountId,
+          page,
+          50,
+          search,
+          undefined,
+          false,
+          true
+        );
+
+        const newOrderConversations: Conversation[] = response.data.map(
+          mapAPIConversationToUI
+        );
+
+        if (reset) {
+          setOrderConversations(newOrderConversations);
+        } else {
+          setOrderConversations((prev) =>
+            mergeUniqueConversations(prev, newOrderConversations)
+          );
+        }
+
+        setOrderCurrentPage(page);
+        setOrderHasMore(page < response.totalPages);
+        setTotalConvOrders(response.totalOrders);
+        setTotalOpen(response.totalOpen || 0);
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error
+            ? error.message
+            : "Une erreur est survenue lors du chargement des conversations commandes";
+        toast({
+          title: "Erreur",
+          description: errorMessage,
+          variant: "destructive",
+        });
+      } finally {
+        setIsLoadingOrders(false);
+        setIsLoadingMoreOrders(false);
       }
     },
     [getActiveAccountId, toast]
@@ -494,6 +707,7 @@ const Chat = () => {
                   status: isFromContact && isNotSelected ? "closed" : "open",
                   tags: msg.conversationData.tags?.map((tag) => tag.name) || [],
                   lastProduct: msg.conversationData.lastProduct,
+                  isOrder: msg.conversationData.isOrder
                 };
 
                 // Vérifier qu'elle n'existe pas déjà (double vérification)
@@ -580,6 +794,29 @@ const Chat = () => {
                   });
                 }
 
+                if (newConversation.status === "open") {
+                  setOpenConversations((prev) => {
+                    const exists = prev.some((c) => c.id === newConversation.id);
+                    if (exists) return prev;
+                    // Invalider le cache pour forcer une synchro à l'ouverture de l'onglet.
+                    unreadFetchKeyRef.current = "";
+                    return [newConversation, ...prev];
+                  });
+                }
+
+                if (newConversation.isOrder) {
+                  setOrderConversations((prev) => {
+                    const exists = prev.some((c) => c.id === newConversation.id);
+                    if (exists) return prev;
+                    // Invalider le cache pour forcer une synchro à l'ouverture de l'onglet.
+                    setTotalConvOrders((prev) => (prev > 0 ? prev + 1 : 1));
+
+                    unreadFetchKeyRef.current = "";
+                    return [newConversation, ...prev];
+                  });
+                }
+                
+
                 // Marquer cette conversation comme nouvelle (petit délai pour forcer le rendu)
                 setTimeout(() => {
                   setNewConversationId(newConversation.id);
@@ -651,6 +888,31 @@ const Chat = () => {
               const shouldBeInUnread = newUnreadCount > 0 || updatedConversation.status === "closed";
 
               if (!shouldBeInUnread) {
+                if (existsIndex !== -1) {
+                  openFetchKeyRef.current = "";
+                }
+                return existsIndex === -1
+                  ? prev
+                  : prev.filter((c) => c.id !== msg.conversation);
+              }
+
+              // Mettre en haut si on reçoit un nouveau non lu
+              const without = existsIndex === -1
+                ? prev
+                : prev.filter((c) => c.id !== msg.conversation);
+
+              if (existsIndex === -1) {
+                openFetchKeyRef.current = "";
+              }
+              return [updatedConversation, ...without];
+            });
+
+
+             setOpenConversations((prev) => {
+              const existsIndex = prev.findIndex((c) => c.id === msg.conversation);
+              const shouldBeOpen =  updatedConversation.status === "open";
+
+              if (!shouldBeOpen) {
                 if (existsIndex !== -1) {
                   unreadFetchKeyRef.current = "";
                 }
@@ -773,12 +1035,68 @@ const Chat = () => {
           }
         };
 
+        const handleUpdateConversation = (conv: unknown) => {
+           const payload = conv as {
+           lastProduct?: string;
+            account: {
+              _id: string
+            };
+            _id: string;
+            contact: {
+              _id: string;
+              name: string;
+              phone: string;
+            };
+            status?: "open" | "closed";
+            unreadCount?: number;
+            tags?: Array<{
+              _id: string;
+              name: string;
+              color?: string;
+            }>;
+            createdAt?: string;
+            updatedAt?: string;
+            isOrder?: boolean;
+            lastMessage?:{
+              _id: string;
+              content: string;
+            };
+            unread?:number
+          };
+          
+                const newConversation: Conversation = {
+                  id: payload._id,
+                  name: payload.contact.name,
+                  phone: payload.contact.phone,
+                  lastMessage: payload.lastMessage?.content,
+                  timestamp: formatRelativeTime(payload.createdAt),
+                  unread: payload.unread,
+                  status: payload.status,
+                  tags: payload.tags?.map((tag) => tag.name) || [],
+                  lastProduct: payload.lastProduct,
+                  isOrder: payload.isOrder
+                };
+                if (payload && payload.isOrder) {
+                  
+                  setOrderConversations((prev) => {
+                    const exists = prev.some((c) => c.id === payload._id);
+                    if (exists) return prev;
+                    // Invalider le cache pour forcer une synchro à l'ouverture de l'onglet.
+                    setTotalConvOrders((prev) => (prev > 0 ? prev + 1 : 1));
+                    unreadFetchKeyRef.current = "";
+                    return [newConversation, ...prev];
+                  });
+                }
+        }
+
         socketService.on("new_message", handleNewMessage);
         socketService.on("message_status_update", handleMessageStatusUpdate);
         socketService.on(
           "conversation_unread_update",
           handleConversationUnreadUpdate
         );
+        socketService.on("update_conversation", handleUpdateConversation);
+
 
         // Nettoyer les listeners au démontage
         return () => {
@@ -933,10 +1251,48 @@ const Chat = () => {
   // On utilise un state pour déclencher l'incrémentation dans ConversationList
   const [orderCreatedTrigger, setOrderCreatedTrigger] = useState(0);
 
-  const handleOrderCreated = useCallback(() => {
+  const handleOrderCreated = useCallback((conversationId?: string) => {
     // Incrémenter le trigger pour notifier ConversationList
     setOrderCreatedTrigger((prev) => prev + 1);
+    setOrdersCount(ordersCount+1);
+
+    if (!conversationId) return;
+    
+   let updatedConversation = orderConversations.find((v)=>v.id==conversationId);
+
+    if(updatedConversation?.isOrder) {
+      setTotalConvOrders(totalConvOrders-1)
+      setOrderConversations((prev) =>
+        prev.filter((conv) => conv.id !== conversationId)
+      );
+  }
+
+    setCurrentConversation((prev) =>
+      prev && prev.id === conversationId ? { ...prev, isOrder: false } : prev
+    );
   }, []);
+
+  const handleConversationOrderToggle = useCallback(
+    (conversationId: string, isOrder: boolean) => {
+      setConversations((prev) =>
+        prev.map((conv) =>
+          conv.id === conversationId ? { ...conv, isOrder } : conv
+        )
+      );
+
+      setCurrentConversation((prev) =>
+        prev && prev.id === conversationId ? { ...prev, isOrder } : prev
+      );
+
+      if (!isOrder) {
+        setOrderConversations((prev) =>
+          prev.filter((conv) => conv.id !== conversationId)
+        );
+        setTotalConvOrders((prev) => (prev > 0 ? prev - 1 : 0));
+      }
+    },
+    []
+  );
 
   // Gérer la création d'une nouvelle conversation depuis ChatWindow (socket)
   const handleNewConversationFromSocket = useCallback(
@@ -1018,6 +1374,21 @@ const Chat = () => {
 
               setTotalUnread((t) => (t > 0 ? t + 1 : 1));
               return [newConversation, ...prev];
+            });
+
+
+            //Synch des commandes
+            setOrderConversations((prev) => {
+         
+              // shouldBeInUnread = true
+              if (newConversation.isOrder) {
+                setTotalConvOrders((t) => (t > 0 ? t + 1 : 1));
+                // mettre à jour et remonter en haut
+                return [newConversation, ...prev.filter((c) => c.id !== newConversation.id)];
+              }
+
+             
+              return prev
             });
           }
 
@@ -1190,6 +1561,28 @@ const Chat = () => {
       return;
     }
 
+    if (activeFilter === "open") {
+      if (!isLoadingMoreOpen && openHasMore) {
+        loadOpenConversations(
+          openCurrentPage + 1,
+          false,
+          searchQuery.trim() || undefined
+        );
+      }
+      return;
+    }
+
+    if (activeFilter === "orders") {
+      if (!isLoadingMoreOrders && orderHasMore) {
+        loadOrderConversations(
+          orderCurrentPage + 1,
+          false,
+          searchQuery.trim() || undefined
+        );
+      }
+      return;
+    }
+
     if (!isLoadingMore && hasMore) {
       loadConversations(
         currentPage + 1,
@@ -1202,9 +1595,17 @@ const Chat = () => {
     currentPage,
     hasMore,
     isLoadingMore,
+    isLoadingMoreOpen,
+    isLoadingMoreOrders,
     isLoadingMoreUnread,
     loadConversations,
+    loadOpenConversations,
+    loadOrderConversations,
+    openCurrentPage,
+    openHasMore,
     loadUnreadConversations,
+    orderCurrentPage,
+    orderHasMore,
     searchQuery,
     unreadCurrentPage,
     unreadHasMore,
@@ -1244,6 +1645,14 @@ const Chat = () => {
     setUnreadConversations([]);
     setUnreadCurrentPage(1);
     setUnreadHasMore(true);
+    openFetchKeyRef.current = "";
+    setOpenConversations([]);
+    setOpenCurrentPage(1);
+    setOpenHasMore(true);
+    orderFetchKeyRef.current = "";
+    setOrderConversations([]);
+    setOrderCurrentPage(1);
+    setOrderHasMore(true);
     // Le socket se reconnectera automatiquement si nécessaire
   };
 
@@ -1264,6 +1673,117 @@ const Chat = () => {
     return Array.from(map.values());
   }, [conversations]);
 
+  useEffect(() => {
+    if (orderConversations.length === 0) return;
+
+    setOrderConversations((prev) => {
+      const conversationMap = new Map(
+        conversations.map((conversation) => [conversation.id, conversation])
+      );
+      let hasChanged = false;
+
+      const next = prev
+        .filter((conversation) => {
+          const updatedConversation = conversationMap.get(conversation.id);
+          if (!updatedConversation) return true;
+          if (updatedConversation.isOrder) return true;
+          hasChanged = true;
+          return false;
+        })
+        .map((conversation) => {
+        const updatedConversation = conversationMap.get(conversation.id);
+        if (!updatedConversation) {
+          return conversation;
+        }
+
+        const hasConversationChanged =
+          conversation.lastMessage !== updatedConversation.lastMessage ||
+          conversation.timestamp !== updatedConversation.timestamp ||
+          conversation.unread !== updatedConversation.unread ||
+          conversation.status !== updatedConversation.status ||
+          conversation.lastProduct !== updatedConversation.lastProduct ||
+          conversation.updatedAt !== updatedConversation.updatedAt ||
+          conversation.createdAt !== updatedConversation.createdAt ||
+          conversation.isOrder !== updatedConversation.isOrder ||
+          conversation.deliveryAdressText !==
+            updatedConversation.deliveryAdressText ||
+          conversation.deliveryZone !== updatedConversation.deliveryZone;
+
+        if (!hasConversationChanged) {
+          return conversation;
+        }
+
+        hasChanged = true;
+        return { ...conversation, ...updatedConversation };
+      });
+
+      return hasChanged ? next : prev;
+    });
+  }, [conversations, orderConversations.length]);
+
+  useEffect(() => {
+    const previousOrderFlags = previousOrderFlagsRef.current;
+    const nextOrderFlags = new Map<string, boolean>();
+    const newlyOrderedConversations: Conversation[] = [];
+    const removedConversationIds: string[] = [];
+    let ordersDelta = 0;
+
+    conversations.forEach((conversation) => {
+      const isOrder = !!conversation.isOrder;
+      const previousIsOrder = previousOrderFlags.get(conversation.id);
+
+      nextOrderFlags.set(conversation.id, isOrder);
+
+      if (previousIsOrder === undefined || previousIsOrder === isOrder) {
+        return;
+      }
+
+      if (isOrder) {
+        ordersDelta += 1;
+        newlyOrderedConversations.push(conversation);
+      } else {
+        ordersDelta -= 1;
+        removedConversationIds.push(conversation.id);
+      }
+    });
+
+    previousOrderFlagsRef.current = nextOrderFlags;
+
+    // if (ordersDelta !== 0) {
+    //   setOrdersCount((prev) => Math.max(0, prev + ordersDelta));
+    // }
+
+    if (newlyOrderedConversations.length === 0 && removedConversationIds.length === 0) {
+      return;
+    }
+
+    setOrderConversations((prev) => {
+      const conversationMap = new Map(
+        conversations.map((conversation) => [conversation.id, conversation])
+      );
+
+      const filteredConversations = prev.filter(
+        (conversation) => !removedConversationIds.includes(conversation.id)
+      );
+      const existingIds = new Set(
+        filteredConversations.map((conversation) => conversation.id)
+      );
+      const conversationsToAdd = newlyOrderedConversations.filter(
+        (conversation) => !existingIds.has(conversation.id)
+      );
+
+      return [...conversationsToAdd, ...filteredConversations].map(
+        (conversation) =>
+          conversationMap.get(conversation.id)
+            ? {
+                ...conversation,
+                ...conversationMap.get(conversation.id),
+              }
+            : conversation
+      );
+    });
+  }, [conversations]);
+
   const filteredConversations = useMemo(() => {
     // Si on est dans le filtre tags et qu'un tag est sélectionné, utiliser les conversations chargées par tag
     if (activeFilter === "tags" && selectedTag) {
@@ -1271,6 +1791,12 @@ const Chat = () => {
     }
     if (activeFilter === "unread") {
       return unreadConversations;
+    }
+    if (activeFilter === "open") {
+      return openConversations;
+    }
+    if (activeFilter === "orders") {
+      return orderConversations;
     }
     // Sinon, utiliser le filtrage normal
     return normalizedConversations.filter((conv) => {
@@ -1284,6 +1810,8 @@ const Chat = () => {
     selectedTag,
     tagConversations,
     unreadConversations,
+    openConversations,
+    orderConversations,
   ]);
 
   useEffect(() => {
@@ -1308,6 +1836,52 @@ const Chat = () => {
     loadUnreadConversations,
     searchQuery,
     getActiveAccountId,
+  ]);
+
+  useEffect(() => {
+    if (activeFilter === "orders") {
+      const accountId = getActiveAccountId();
+      const key = `${accountId || ""}:${searchQuery.trim() || ""}`;
+
+      if (orderConversations.length > 0) {
+        return;
+      }
+
+      orderFetchKeyRef.current = key;
+      setOrderConversations([]);
+      setOrderCurrentPage(1);
+      setOrderHasMore(true);
+      loadOrderConversations(1, true, searchQuery.trim() || undefined);
+    }
+  }, [
+    activeFilter,
+    loadOrderConversations,
+    searchQuery,
+    getActiveAccountId,
+    orderConversations.length,
+  ]);
+
+  useEffect(() => {
+    if (activeFilter === "open") {
+      const accountId = getActiveAccountId();
+      const key = `${accountId || ""}:${searchQuery.trim() || ""}`;
+
+      if (openConversations.length > 0) {
+        return;
+      }
+
+      openFetchKeyRef.current = key;
+      setOpenConversations([]);
+      setOpenCurrentPage(1);
+      setOpenHasMore(true);
+      loadOpenConversations(1, true, searchQuery.trim() || undefined);
+    }
+  }, [
+    activeFilter,
+    loadOpenConversations,
+    searchQuery,
+    getActiveAccountId,
+    openConversations.length,
   ]);
 
   // // Réinitialiser le flag de nouvelle conversation après un court délai
@@ -1419,7 +1993,12 @@ const Chat = () => {
 
     // Sync immédiate avec l'onglet Non lus
     setUnreadConversations((prev) => prev.filter((conv) => conv.id !== id));
-
+      setOpenConversations((prev) => {
+        const without =  prev.filter((c) => c.id !== selectedConv.id);
+        // Invalider le cache pour forcer une synchro à l'ouverture de l'onglet.
+        openFetchKeyRef.current = "";
+        return [{ ...selectedConv, unread: 0, status: "open" as const }, ...without];
+      });
     // Mettre à jour le cache
     if (id && !selectedTag) {
       cacheService.updateCachedConversation(id, {
@@ -1436,6 +2015,7 @@ const Chat = () => {
     <div className="h-screen flex overflow-hidden">
       {!isLoading1 && (
         <ConversationList
+          key={`list:${activeFilter}:${selectedTag || ""}`}
           conversations={filteredConversations}
           showConversationList={showConversationList}
           allConversations={conversations}
@@ -1444,6 +2024,7 @@ const Chat = () => {
           onSelect={getOneConversation}
           activeFilter={activeFilter}
           onFilterChange={(filter) => {
+            localStorage.setItem("chatActiveFilter", filter);
             setActiveFilter(filter);
             if (filter !== "tags") {
               setSelectedTag(null);
@@ -1468,22 +2049,52 @@ const Chat = () => {
             if (val.trim()) {
               if (activeFilter === "unread") {
                 loadUnreadConversations(1, true, val);
+              } else if (activeFilter === "open") {
+                loadOpenConversations(1, true, val);
+              } else if (activeFilter === "orders") {
+                loadOrderConversations(1, true, val);
               } else {
                 loadConversations(1, true, val);
               }
             } else {
               if (activeFilter === "unread") {
                 loadUnreadConversations(1, true);
+              } else if (activeFilter === "open") {
+                loadOpenConversations(1, true);
+              } else if (activeFilter === "orders") {
+                loadOrderConversations(1, true);
               } else {
                 loadConversations(1, true);
               }
             }
           }}
-          isLoading={activeFilter === "unread" ? isLoadingUnread : isLoading}
-          isLoadingMore={
-            activeFilter === "unread" ? isLoadingMoreUnread : isLoadingMore
+          isLoading={
+            activeFilter === "unread"
+              ? isLoadingUnread
+              : activeFilter === "open"
+              ? isLoadingOpen
+              : activeFilter === "orders"
+              ? isLoadingOrders
+              : isLoading
           }
-          hasMore={activeFilter === "unread" ? unreadHasMore : hasMore}
+          isLoadingMore={
+            activeFilter === "unread"
+              ? isLoadingMoreUnread
+              : activeFilter === "open"
+              ? isLoadingMoreOpen
+              : activeFilter === "orders"
+              ? isLoadingMoreOrders
+              : isLoadingMore
+          }
+          hasMore={
+            activeFilter === "unread"
+              ? unreadHasMore
+              : activeFilter === "open"
+              ? openHasMore
+              : activeFilter === "orders"
+              ? orderHasMore
+              : hasMore
+          }
           onLoadMore={handleLoadMore}
           isLoadingTagConversations={isLoadingTagConversations}
           isLoadingMoreTagConversations={isLoadingMoreTagConversations}
@@ -1492,7 +2103,9 @@ const Chat = () => {
           tagCounts={tagCounts}
           orderCreatedTrigger={orderCreatedTrigger}
           totalUnread={totalUnread}
+          totalConvOrders={totalConvOrders}
           setTotalUnread={(val: number) => setTotalUnread(val)}
+          setTotalConvOrders={(val: number) => setTotalConvOrders(val)}
           onOrderCreated={handleOrderCreated}
         />
       )}
@@ -1509,6 +2122,7 @@ const Chat = () => {
           }}
           isMobile={isMobile}
           onOrderCreated={handleOrderCreated}
+          onConversationOrderToggle={handleConversationOrderToggle}
           onNewConversationFromSocket={handleNewConversationFromSocket}
           uppdateConversationLastProduct={uppdateConversationLastProduct}
         />

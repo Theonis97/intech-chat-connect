@@ -48,8 +48,8 @@ interface ConversationListProps {
   allConversations: Conversation[];
   selectedId: string | null;
   onSelect: (id: string) => void;
-  activeFilter: "all" | "unread" | "open" | "tags";
-  onFilterChange: (filter: "all" | "unread" | "open" | "tags") => void;
+  activeFilter: "all" | "unread" | "open" | "tags" | "orders";
+  onFilterChange: (filter: "all" | "unread" | "open" | "tags" | "orders") => void;
   tags: Tag[];
   selectedTag: string | null;
   onSelectTag: (tagId: string | null) => void;
@@ -79,7 +79,9 @@ interface ConversationListProps {
   count?: number;
   showConversationList: boolean;
   totalUnread: number;
+  totalConvOrders: number;
   setTotalUnread: (val: number) => void;
+  setTotalConvOrders: (val: number) => void;
   onOrderCreated: (val: number) => void;
 }
 
@@ -113,6 +115,7 @@ const ConversationList = ({
   count,
   showConversationList,
   totalUnread,
+  totalConvOrders,
   setTotalUnread,
   onOrderCreated,
 }: ConversationListProps) => {
@@ -122,7 +125,6 @@ const ConversationList = ({
   const [open, setOpen] = useState(false);
   const [isNewConversationOpen, setIsNewConversationOpen] = useState(false);
   const [isOrderListOpen, setIsOrderListOpen] = useState(false);
-  const [ordersCount, setOrdersCount] = useState(count || 0);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const hasAutoLoadedOnceRef = useRef(false);
@@ -220,28 +222,6 @@ const ConversationList = ({
     return user.accounts[0];
   };
 
-  useEffect(() => {
-    setOrdersCount(count);
-  }, [count]);
-
-  useEffect(() => {
-    // setOrdersCount(count);
-  }, []);
-
-  // Écouter les changements du trigger pour incrémenter le compteur
-  const prevTriggerRef = useRef<number>(0);
-
-  useEffect(() => {
-    if (
-      orderCreatedTrigger !== undefined &&
-      orderCreatedTrigger !== prevTriggerRef.current
-    ) {
-      prevTriggerRef.current = orderCreatedTrigger;
-      // Incrémenter le compteur quand le trigger change
-      setOrdersCount((prev) => prev + 1);
-    }
-  }, [orderCreatedTrigger]);
-
   // Palette de couleurs WhatsApp-like
   const colorPalette = [
     "#FF6B6B", // Rouge
@@ -260,9 +240,7 @@ const ConversationList = ({
 
   // Calculer les compteurs
   const unreadCount = allConversations.filter((conv) => conv.unread > 0).length;
-  const openCount = allConversations.filter(
-    (conv) => conv.status === "open"
-  ).length;
+  const convOrders = allConversations.filter((conv) => conv.isOrder).length;
 
   const filters = [
     {
@@ -271,8 +249,11 @@ const ConversationList = ({
         unreadCount > totalUnread ? unreadCount : totalUnread
       })`,
     },
+    { id: "orders" as const, label: `Commandes (${
+        convOrders > totalConvOrders ? convOrders : totalConvOrders
+      })` },
     { id: "open" as const, label: `Ouvert` },
-    { id: "all" as const, label: "Toutes" },
+    // { id: "all" as const, label: "Toutes" },
     { id: "tags" as const, label: "Étiquettes" },
   ];
   //(${openCount})
@@ -292,7 +273,7 @@ const ConversationList = ({
   };
   return (
     <div
-      className={`w-full ${isMobile ? "" : "md:w-96"} bg-chat-sidebar-bg ${
+      className={`w-full ${isMobile ? "" : "md:w-[420px]"} bg-chat-sidebar-bg ${
         isMobile ? "" : "border-r"
       } border-border flex flex-col`}
       style={{ display: !showConversationList ? "none" : "" }}
@@ -316,9 +297,9 @@ const ConversationList = ({
             onClick={() => setIsOrderListOpen(true)}
           >
             <ShoppingBag className="h-5 w-5" />
-            {ordersCount > 0 && (
+            {(count || 0) > 0 && (
               <Badge className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 bg-red-500 text-white text-xs">
-                {ordersCount > 99 ? "99+" : ordersCount}
+                {(count || 0) > 99 ? "99+" : count || 0}
               </Badge>
             )}
           </Button>
@@ -381,14 +362,14 @@ const ConversationList = ({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex gap-2 px-2 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto ">
+      <div className="flex gap-2 px-0 py-2 bg-chat-sidebar-bg border-b border-border overflow-x-auto ">
         {filters.map((filter) => (
           <Button
             key={filter.id}
             variant={activeFilter === filter.id ? "default" : "ghost"}
             size="sm"
             onClick={() => onFilterChange(filter.id)}
-            className={`flex-shrink-0 ${
+            className={`flex-shrink-0 text-xs ${
               activeFilter === filter.id
                 ? "bg-primary text-primary-foreground"
                 : "text-foreground hover:bg-accent"

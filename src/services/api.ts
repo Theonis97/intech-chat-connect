@@ -214,6 +214,9 @@ export interface ConversationContact {
 
 export interface Conversation {
   lastProduct?: string;
+  isOrder?: boolean;
+  deliveryAdressText?: string;
+  deliveryZone?: string;
   _id: string;
   contact: ConversationContact;
   account: string;
@@ -226,7 +229,9 @@ export interface Conversation {
 }
 
 export interface ConversationsResponse {
+  totalOpen: number;
   totalUnread?: number;
+  totalOrders?: number;
   data: Conversation[];
   total: number;
   page: number;
@@ -547,13 +552,7 @@ export const conversationService = {
    * Récupère la liste des conversations avec pagination
    */
   async getConversations(
-    accountId: string,
-    page: number = 1,
-    limit: number = 300,
-    searchQuery?: string,
-    tag?: string,
-    unread?: boolean
-  ): Promise<ConversationsResponse> {
+accountId: string, page: number = 1, limit: number = 300, searchQuery?: string, tag?: string, unread?: boolean, isOrder?: boolean, status?: string  ): Promise<ConversationsResponse> {
     const params: Record<string, string | number> = {
       account: accountId,
       page,
@@ -570,7 +569,12 @@ export const conversationService = {
     if (unread) {
       params.unread = 1;
     }
-
+    if (isOrder) {
+      params.isOrder = 1;
+    }
+    if (status) {
+      params.status = status;
+    }
     const response = await apiClient.get<ConversationsResponse>(
       "/api/conversation/",
       {

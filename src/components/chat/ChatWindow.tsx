@@ -118,11 +118,15 @@ interface ChatWindowProps {
   onDeleteConversation: (conversationId: string) => void;
   onBack?: () => void;
   isMobile?: boolean;
-  onOrderCreated?: () => void;
+  onOrderCreated?: (conversationId?: string) => void;
   onNewConversationFromSocket?: (socketMessage: SocketMessage) => void;
   uppdateConversationLastProduct?: (
     conversationId: string,
     lastProductId: string
+  ) => void;
+  onConversationOrderToggle?: (
+    conversationId: string,
+    isOrder: boolean
   ) => void;
 }
 
@@ -806,6 +810,7 @@ const ChatWindow = ({
   onOrderCreated,
   onNewConversationFromSocket,
   uppdateConversationLastProduct,
+  onConversationOrderToggle,
 }: ChatWindowProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState("");
@@ -899,6 +904,7 @@ const ChatWindow = ({
   const [clientName, setClientName] = useState("");
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isUpdatingOrder, setIsUpdatingOrder] = useState(false);
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
   const [currentOrderId, setCurrentOrderId] = useState("");
 
@@ -1793,8 +1799,8 @@ const ChatWindow = ({
     return authService.getUser();
   };
 
-  const handleSend = async () => {
-    if (!conversation || (!message.trim() && attachments.length === 0)) {
+  const handleSend = async (msg="") => {
+    if (!conversation || (!message.trim() && attachments.length === 0 && !msg)) {
       return;
     }
 
@@ -1809,7 +1815,7 @@ const ChatWindow = ({
       return;
     }
 
-    const messageText = message.trim();
+    const messageText = msg||message.trim();
     const messageId = Date.now().toString();
     const timestamp = new Date().toLocaleTimeString("fr-FR", {
       hour: "2-digit",
@@ -2694,8 +2700,11 @@ const ChatWindow = ({
     setClientPhone("+" + conversation.phone || "");
     setSecondPhone(secondPhone || orderInfo?.phone || "");
 
-    // Adresse : utiliser celle détectée
-    setDeliveryAddress(deliveryAddress || orderInfo?.address);
+    // Adresse/zone: privilégier les infos déjà résolues sur la conversation
+    setDeliveryAddress(
+      conversation.deliveryAdressText || orderInfo?.address || ""
+    );
+    setZone(conversation.deliveryZone || "");
 
     setDeliveryDate(checkDay(jours[new Date().getDay() - 1])?.activeDay);
     setOrderType("order");
@@ -2928,7 +2937,7 @@ const ChatWindow = ({
 
       // Notifier la création de la commande pour incrémenter le compteur
       if (onOrderCreated) {
-        onOrderCreated();
+        onOrderCreated(conversation.id);
       }
 
       setOrderDialogOpen(false);
@@ -3002,6 +3011,11 @@ const ChatWindow = ({
     setMessage(textToCopy);
     setAttachments([]);
     setSentRefresh(true);
+    if(order.deliveryAddress?.toLowerCase()=="appeler" ||order.deliveryAddress?.toLowerCase()=="appelez") {
+      setTimeout(()=>{
+        handleSend("Dans quel quartier souhaitez-vous être livré ?")
+      },5000)
+    }
   };
 
   // Fonction pour mettre à jour une commande
@@ -3111,10 +3125,60 @@ const ChatWindow = ({
     }
   };
 
+  const handleCancelOrder = async () => {
+    if (!currentOrder) {
+      toast({
+        title: "Erreur",
+        description: "Commande introuvable",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsCancellingOrder(true);
+    try {
+      await orderService.updateOrder(currentOrder._id, {
+        status: "canceled",
+        zone: zone || currentOrder.zone || "",
+        orderType: orderType || currentOrder.orderType,
+        deliveryAddress: deliveryAddress || undefined,
+        deliveryFee: deliveryFee || undefined,
+        deliveryDate: deliveryDate || undefined,
+        clientPhone: clientPhone || undefined,
+        secondPhone,
+        clientName: clientName || undefined,
+        orderNote,
+      });
+
+      toast({
+        title: "Succès",
+        description: "Commande annulée avec succès",
+      });
+
+      setCurrentOrder((prev) =>
+        prev ? { ...prev, status: "canceled" } : prev
+      );
+      setOrderDialogOpen(false);
+      resetOrderForm();
+    } catch (error) {
+      toast({
+        title: "Erreur",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Impossible d'annuler la commande",
+        variant: "destructive",
+      });
+    } finally {
+      setIsCancellingOrder(false);
+    }
+  };
+
   // Fonction pour réinitialiser le formulaire de commande
   const resetOrderForm = () => {
     setOrderItems([]);
     setDeliveryAddress("");
+    setZone("");
     setDeliveryFee(0);
     // Réinitialiser à la date du jour
     const today = new Date();
@@ -3127,6 +3191,37 @@ const ChatWindow = ({
     setClientName("");
     setCurrentOrder(null);
     setSelectedMessageForOrder(null);
+  };
+
+  const handleRemoveFromOrders = async () => {
+    if (!conversation?.id) return;
+
+    try {
+      await conversationService.updateConversation(conversation.id, {
+        isOrder: 0,
+      } as unknown as {
+        unreadCount?: number;
+        status?: string;
+        tags?: string;
+        [key: string]: string | number | undefined;
+      });
+
+      onConversationOrderToggle?.(conversation.id, false);
+
+      toast({
+        title: "Succès",
+        description: "La conversation a été retirée des commandes",
+      });
+    } catch (error) {
+      toast({
+        title: "Erreur",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Impossible de retirer la conversation des commandes",
+        variant: "destructive",
+      });
+    }
   };
 
   if (!conversation) {
@@ -3260,6 +3355,12 @@ const ChatWindow = ({
                   )}
 
                   <DropdownMenuSeparator />
+                  {conversation.isOrder && (
+                    <DropdownMenuItem onClick={handleRemoveFromOrders}>
+                      <ShoppingCart className="mr-2 h-4 w-4" />
+                      Retirer des commandes
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"
                     onClick={() => setShowDeleteDialog(true)}
@@ -4703,27 +4804,49 @@ const ChatWindow = ({
             </div>
           </div>
 
-          <Button
-            onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
-            disabled={
-              zone === "" ||
-              isCreatingOrder ||
-              isUpdatingOrder ||
-              orderItems.filter((v) => v.quantity > 0).length == 0
-              // (orderTotal <= 0 && (!orderNote.trim()))
-            }
-          >
-            {isCreatingOrder || isUpdatingOrder ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                {currentOrder ? "Modification..." : "Création..."}
-              </>
-            ) : currentOrder ? (
-              "Modifier"
-            ) : (
-              "Valider"
+          <div className="flex items-center gap-2">
+            {currentOrder && currentOrder.status !== "canceled" && (
+              <Button
+                variant="destructive"
+                className="flex-1"
+                onClick={handleCancelOrder}
+                disabled={isCreatingOrder || isUpdatingOrder || isCancellingOrder}
+              >
+                {isCancellingOrder ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Annulation...
+                  </>
+                ) : (
+                  "Annuler"
+                )}
+              </Button>
             )}
-          </Button>
+
+            <Button
+              onClick={currentOrder ? handleUpdateOrder : handleCreateOrder}
+              disabled={
+                zone === "" ||
+                isCreatingOrder ||
+                isUpdatingOrder ||
+                isCancellingOrder ||
+                orderItems.filter((v) => v.quantity > 0).length == 0
+                // (orderTotal <= 0 && (!orderNote.trim()))
+              }
+              className="flex-1"
+            >
+              {isCreatingOrder || isUpdatingOrder ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  {currentOrder ? "Modification..." : "Création..."}
+                </>
+              ) : currentOrder ? (
+                "Modifier"
+              ) : (
+                "Valider"
+              )}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
