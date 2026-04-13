@@ -309,8 +309,10 @@ const Chat = () => {
         const response = await conversationService.getConversations(
           accountId,
           page,
-          100,
-          search
+          50,
+          search,
+          undefined,
+          true
         );
         setTotalUnread(response.totalUnread || 0);
         setTotalConvOrders(response.totalOrders || 0);
@@ -602,7 +604,7 @@ const Chat = () => {
           50,
           search,
           undefined,
-          false,
+          true,
           true
         );
 
@@ -1381,7 +1383,7 @@ const Chat = () => {
             setOrderConversations((prev) => {
          
               // shouldBeInUnread = true
-              if (newConversation.isOrder) {
+              if (newConversation.isOrder && newConversation.status=="closed") {
                 setTotalConvOrders((t) => (t > 0 ? t + 1 : 1));
                 // mettre à jour et remonter en haut
                 return [newConversation, ...prev.filter((c) => c.id !== newConversation.id)];
@@ -1686,7 +1688,7 @@ const Chat = () => {
         .filter((conversation) => {
           const updatedConversation = conversationMap.get(conversation.id);
           if (!updatedConversation) return true;
-          if (updatedConversation.isOrder) return true;
+          if (updatedConversation.isOrder && updatedConversation.status=="closed") return true;
           hasChanged = true;
           return false;
         })
@@ -1969,6 +1971,8 @@ const Chat = () => {
       (selectedConv.unread > 0 || selectedConv.status === "closed")
     ) {
       setTotalUnread((prev) => (prev > 0 ? prev - 1 : prev));
+      if(selectedConv.isOrder)
+      setTotalConvOrders((prev) => (prev > 0 ? prev - 1 : prev));
 
       try {
         await conversationService.updateConversation(id, {
@@ -1993,12 +1997,14 @@ const Chat = () => {
 
     // Sync immédiate avec l'onglet Non lus
     setUnreadConversations((prev) => prev.filter((conv) => conv.id !== id));
-      setOpenConversations((prev) => {
-        const without =  prev.filter((c) => c.id !== selectedConv.id);
-        // Invalider le cache pour forcer une synchro à l'ouverture de l'onglet.
-        openFetchKeyRef.current = "";
-        return [{ ...selectedConv, unread: 0, status: "open" as const }, ...without];
-      });
+    if(selectedConv.isOrder)
+      setOrderConversations((prev) => prev.filter((conv) => conv.id !== id));
+    setOpenConversations((prev) => {
+      const without =  prev.filter((c) => c.id !== selectedConv.id);
+      // Invalider le cache pour forcer une synchro à l'ouverture de l'onglet.
+      openFetchKeyRef.current = "";
+      return [{ ...selectedConv, unread: 0, status: "open" as const }, ...without];
+    });
     // Mettre à jour le cache
     if (id && !selectedTag) {
       cacheService.updateCachedConversation(id, {
