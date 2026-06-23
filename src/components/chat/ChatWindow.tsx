@@ -99,6 +99,12 @@ import EmojiPicker from "@/components/chat/EmojiPicker";
 import CatalogPicker from "@/components/chat/CatalogPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
 import Fuse from "fuse.js";
+import { useOrderDraft } from "@/hooks/useOrderDraft";
+import { clearDraft } from "@/services/ai/draftStore";
+import type { OrderDraft } from "@/services/ai/types";
+import AIDraftBanner from "@/components/chat/AIDraftBanner";
+import AIToggle from "@/components/chat/AIToggle";
+import AIMessageBadge from "@/components/chat/AIMessageBadge";
 import {
   Select,
   SelectContent,
@@ -913,6 +919,9 @@ const ChatWindow = ({
   ); // Map messageId -> orderId
 
   const [show, setShow] = useState(false);
+
+  // Brouillon de commande produit par l'agent IA pour cette conversation.
+  const aiDraft = useOrderDraft(conversation?.id);
 
   // Scroll automatique vers le bas (seulement pour les nouveaux messages, pas au chargement initial)
   const scrollToBottom = useCallback(
@@ -2744,6 +2753,38 @@ const ChatWindow = ({
     setOrderDialogOpen(true);
   };
 
+  // Pré-remplit le formulaire de commande inline à partir d'un brouillon IA,
+  // puis l'ouvre pour validation/modification par l'agent humain.
+  const openDraftFromBanner = (draft: OrderDraft) => {
+    if (!conversation) return;
+    setCurrentOrder(null);
+    setCurrentOrderId("");
+    setSelectedMessageForOrder(null);
+    setClientName(draft.clientName || conversation.name || "");
+    setClientPhone(
+      draft.clientPhone || (conversation.phone ? "+" + conversation.phone : "")
+    );
+    setSecondPhone("");
+    setDeliveryAddress(
+      draft.deliveryAddress || conversation.deliveryAdressText || ""
+    );
+    setZone(draft.zone || conversation.deliveryZone || "");
+    setDeliveryFee(draft.deliveryFee || 0);
+    if (draft.deliveryDate) setDeliveryDate(draft.deliveryDate);
+    setOrderNote(draft.note || "");
+    setOrderType(draft.orderType || "order");
+    setOrderItems(
+      draft.items.map((i) => ({
+        product: i.productId,
+        quantity: i.quantity,
+        price: i.price,
+        name: i.name,
+      }))
+    );
+    setOrderTotal(draft.subtotal || draft.total || 0);
+    setOrderDialogOpen(true);
+  };
+
   async function parseAndMatchProducts(
     orderProducts: any[],
     productList: Product[]
@@ -2939,6 +2980,9 @@ const ChatWindow = ({
       if (onOrderCreated) {
         onOrderCreated(conversation.id);
       }
+
+      // La commande est créée : supprimer le brouillon IA associé.
+      clearDraft(conversation.id);
 
       setOrderDialogOpen(false);
       resetOrderForm();
@@ -3277,6 +3321,7 @@ const ChatWindow = ({
         </div>
 
         <div className="flex items-center gap-2">
+          <AIToggle conversationId={conversation?.id} />
           <Button
             variant="ghost"
             size="icon"
@@ -3808,10 +3853,16 @@ const ChatWindow = ({
                             className={`text-xs font-medium flex items-center text-white/80
                           }`}
                           >
-                            {msg.userName && (
-                              <UserCircle className="h-3 w-3 mr-1" />
-                            )}{" "}
-                            {msg.userName ? msg.userName : "🤖 Assistant"}
+                            {msg.isAssistant ? (
+                              <AIMessageBadge />
+                            ) : (
+                              <>
+                                {msg.userName && (
+                                  <UserCircle className="h-3 w-3 mr-1" />
+                                )}{" "}
+                                {msg.userName ? msg.userName : "🤖 Assistant"}
+                              </>
+                            )}
                           </span>
                         )}
                         <div className="flex items-center gap-1">
@@ -3924,6 +3975,14 @@ const ChatWindow = ({
             : {}
         }
       >
+        {/* Brouillon de commande proposé par l'IA */}
+        {aiDraft && aiDraft.status === "ready" && (
+          <AIDraftBanner
+            draft={aiDraft}
+            onOpen={() => openDraftFromBanner(aiDraft)}
+          />
+        )}
+
         {/* Barre de réponse à un message */}
         {replyToMessage && (
           <div className="px-3 py-2 border-b border-border bg-muted/50 flex items-center gap-2">

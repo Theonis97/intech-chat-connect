@@ -270,6 +270,7 @@ export interface CreateMessageRequest {
   mimeType?: string; // Type MIME du média
   replyTo?: unknown;
   orderId?: string;
+  isAssistant?: boolean; // Message généré par l'agent IA
 }
 
 export interface Message {
@@ -938,6 +939,9 @@ export const messageService = {
 
     if (data.orderId) {
       formData.append("orderId", data.orderId);
+    }
+    if (data.isAssistant) {
+      formData.append("isAssistant", "true");
     }
 
     const response = await apiClient.post<{ data: Message }>(

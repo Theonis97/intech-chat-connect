@@ -24,6 +24,7 @@ import {
 import { notificationService } from "@/services/notifications";
 import { cacheService } from "@/services/cache";
 import { useToast } from "@/hooks/use-toast";
+import { useAIAgent } from "@/hooks/useAIAgent";
 import moment from "moment";
 import "moment/locale/fr";
 moment.locale("fr");
@@ -155,6 +156,14 @@ const Chat = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const { toast } = useToast();
+
+  // Agent IA : déclenché à la réception d'un message client (via ref pour éviter
+  // les closures périmées dans le handler socket).
+  const { onIncoming: aiOnIncoming } = useAIAgent();
+  const aiOnIncomingRef = useRef(aiOnIncoming);
+  useEffect(() => {
+    aiOnIncomingRef.current = aiOnIncoming;
+  }, [aiOnIncoming]);
   const [selectedConversation, setSelectedConversation] = useState<
     string | null
   >(null);
@@ -670,9 +679,9 @@ const Chat = () => {
       // Demander la permission pour les notifications
       notificationService.requestPermission();
 
-      // Se connecter au socket
-      const socket = socketService.connect();
-      if (socket) {
+      // Se connecter au socket (connect() est asynchrone : les handlers sont
+      // attachés plus bas, une fois l'instance socket disponible).
+      {
         // Écouter les nouveaux messages pour mettre à jour les conversations
         const handleNewMessage = (socketMessage: unknown) => {
           // Vérifier que c'est bien un SocketMessage
@@ -687,6 +696,10 @@ const Chat = () => {
             (accountId && msg.conversationData?.account?._id != accountId)
           )
             return;
+
+          // Déclencher l'agent IA (garde-fous internes : opt-in, leader, etc.)
+          aiOnIncomingRef.current?.(msg);
+
           setConversations((prev) => {
             const conversationIndex = prev.findIndex(
               (conv) => conv.id === msg.conversation
@@ -1091,23 +1104,43 @@ const Chat = () => {
                 }
         }
 
-        socketService.on("new_message", handleNewMessage);
-        socketService.on("message_status_update", handleMessageStatusUpdate);
-        socketService.on(
-          "conversation_unread_update",
-          handleConversationUnreadUpdate
-        );
-        socketService.on("update_conversation", handleUpdateConversation);
+        let socketCancelled = false;
+        let attachRetry: ReturnType<typeof setTimeout> | null = null;
 
+        const attachSocketHandlers = () => {
+          socketService.on("new_message", handleNewMessage);
+          socketService.on("message_status_update", handleMessageStatusUpdate);
+          socketService.on(
+            "conversation_unread_update",
+            handleConversationUnreadUpdate
+          );
+          socketService.on("update_conversation", handleUpdateConversation);
+        };
+
+        // connect() est asynchrone : on attend que l'instance socket existe
+        // (les handlers socket.io se mettent en file même avant l'event connect).
+        const ensureAttached = () => {
+          if (socketCancelled) return;
+          if (socketService.getSocket()) {
+            attachSocketHandlers();
+          } else {
+            attachRetry = setTimeout(ensureAttached, 200);
+          }
+        };
+        socketService.connect();
+        ensureAttached();
 
         // Nettoyer les listeners au démontage
         return () => {
+          socketCancelled = true;
+          if (attachRetry) clearTimeout(attachRetry);
           socketService.off("new_message", handleNewMessage);
           socketService.off("message_status_update", handleMessageStatusUpdate);
           socketService.off(
             "conversation_unread_update",
             handleConversationUnreadUpdate
           );
+          socketService.off("update_conversation", handleUpdateConversation);
         };
       }
     }
