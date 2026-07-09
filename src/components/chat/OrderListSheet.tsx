@@ -15,6 +15,8 @@ import {
   Calendar1,
   Truck,
   Ban,
+  Sparkles,
+  MessageSquare,
 } from "lucide-react";
 import {
   Sheet,
@@ -38,17 +40,37 @@ import {
 } from "@/components/ui/select";
 import { checkDay } from "./ChatWindow";
 import moment from "moment";
+import {
+  orderDraftService,
+  draftConversationId,
+  type ApiOrderDraft,
+} from "@/services/api";
+import { socketService, type AiDraftUpdate } from "@/services/socket";
 
 interface OrderListSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectOrder?: (order: Order) => void;
+  /** Ouvre la conversation liée (depuis un brouillon IA). */
+  onOpenConversation?: (conversationId: string) => void;
 }
+
+/** Statuts disponibles pour le filtre de la liste des commandes. */
+const STATUS_FILTERS = [
+  { value: "all", label: "Tous" },
+  { value: "pending", label: "En attente" },
+  { value: "accepted", label: "Accepté" },
+  { value: "delivered", label: "Livré" },
+  { value: "canceled", label: "Annulé" },
+] as const;
+
+type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
 
 const OrderListSheet = ({
   open,
   onOpenChange,
   onSelectOrder,
+  onOpenConversation,
 }: OrderListSheetProps) => {
   const { toast } = useToast();
   const jours = [
@@ -62,6 +84,8 @@ const OrderListSheet = ({
   ];
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [drafts, setDrafts] = useState<ApiOrderDraft[]>([]);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -169,6 +193,48 @@ const OrderListSheet = ({
       loadOrders(1, false);
     }
   }, [open, deliveryDate]);
+
+  // Charger les brouillons IA (backend) à l'ouverture, puis suivre en temps réel.
+  useEffect(() => {
+    if (!open) return;
+    const account = getActiveAccount();
+    if (!account?._id) return;
+
+    let cancelled = false;
+    orderDraftService
+      .getDrafts(account._id)
+      .then((list) => {
+        if (!cancelled) setDrafts(list);
+      })
+      .catch(() => {
+        if (!cancelled) setDrafts([]);
+      });
+
+    // Mise à jour temps réel : création/màj/suppression d'un brouillon.
+    const handler = (...args: unknown[]) => {
+      const payload = args[0] as AiDraftUpdate;
+      const d = payload?.draft;
+      if (!d) return;
+      const convId = draftConversationId(d as ApiOrderDraft);
+      if ((d as { deleted?: boolean }).deleted) {
+        setDrafts((prev) =>
+          prev.filter((x) => draftConversationId(x) !== convId)
+        );
+      } else {
+        setDrafts((prev) => {
+          const others = prev.filter(
+            (x) => draftConversationId(x) !== convId
+          );
+          return [d as ApiOrderDraft, ...others];
+        });
+      }
+    };
+    socketService.on("ai_draft_updated", handler);
+    return () => {
+      cancelled = true;
+      socketService.off("ai_draft_updated", handler);
+    };
+  }, [open]);
 
   // Recherche avec debounce
   useEffect(() => {
@@ -317,6 +383,25 @@ const OrderListSheet = ({
     }
   };
 
+  // Commandes serveur filtrées par statut (le backend filtre déjà par jour).
+  const filteredOrders =
+    statusFilter === "all"
+      ? orders
+      : orders.filter((o) => (o.status || "pending") === statusFilter);
+
+  // Jour effectivement sélectionné (le Select renvoie un nom de jour FR).
+  const activeDayName = checkDay(deliveryDate).activeDay || deliveryDate;
+  // Brouillons IA : assimilés à « En attente », filtrés par jour de livraison.
+  // Un brouillon sans date reste visible (livraison non encore fixée).
+  const visibleDrafts =
+    statusFilter === "all" || statusFilter === "pending"
+      ? drafts.filter(
+          (d) =>
+            !d.deliveryDate ||
+            d.deliveryDate.toLowerCase() === activeDayName?.toLowerCase()
+        )
+      : [];
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -376,13 +461,32 @@ const OrderListSheet = ({
               </div>
             </div>
 
+            {/* Filtre par statut */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {STATUS_FILTERS.map((s) => (
+                <Button
+                  key={s.value}
+                  size="sm"
+                  variant={statusFilter === s.value ? "default" : "outline"}
+                  className="h-7 rounded-full px-3 text-xs whitespace-nowrap"
+                  onClick={() => setStatusFilter(s.value)}
+                >
+                  {s.label}
+                </Button>
+              ))}
+            </div>
+
             {/* Compteur */}
-            {totalOrders > 0 && (
-              <div className="text-sm text-muted-foreground">
-                {totalOrders} commande{totalOrders > 1 ? "s" : ""} trouvée
-                {totalOrders > 1 ? "s" : ""}
-              </div>
-            )}
+            <div className="text-sm text-muted-foreground">
+              {filteredOrders.length + visibleDrafts.length} commande
+              {filteredOrders.length + visibleDrafts.length > 1 ? "s" : ""}{" "}
+              trouvée
+              {filteredOrders.length + visibleDrafts.length > 1 ? "s" : ""}
+              {visibleDrafts.length > 0 &&
+                ` · ${visibleDrafts.length} brouillon${
+                  visibleDrafts.length > 1 ? "s" : ""
+                } IA`}
+            </div>
           </div>
 
           {/* Liste des commandes */}
@@ -392,7 +496,7 @@ const OrderListSheet = ({
                 <div className="flex items-center justify-center py-8">
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : orders.length === 0 ? (
+              ) : filteredOrders.length === 0 && visibleDrafts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 text-center">
                   <ShoppingCart className="h-12 w-12 text-muted-foreground mb-4" />
                   <p className="text-sm text-muted-foreground">
@@ -401,7 +505,105 @@ const OrderListSheet = ({
                 </div>
               ) : (
                 <>
-                  {orders.map((order) => (
+                  {/* Brouillons de commande de l'agent IA (non validés). */}
+                  {visibleDrafts.map((draft) => (
+                    <div
+                      key={`draft-${draftConversationId(draft)}`}
+                      className="p-4 border border-primary/40 bg-primary/5 rounded-lg"
+                    >
+                      <div className="flex items-start justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="h-4 w-4 text-primary" />
+                          <span className="font-semibold text-sm">
+                            Brouillon IA
+                          </span>
+                        </div>
+                        <Badge variant="outline" className="text-xs">
+                          En attente
+                        </Badge>
+                      </div>
+
+                      <div className="space-y-1 text-sm">
+                        {draft.clientName && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <User className="h-3 w-3" />
+                            <span>{draft.clientName}</span>
+                          </div>
+                        )}
+                        {draft.clientPhone && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <Phone className="h-3 w-3" />
+                            <span>{draft.clientPhone}</span>
+                          </div>
+                        )}
+                        {draft.deliveryAddress && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <MapPin className="h-3 w-3" />
+                            <span className="truncate">
+                              {draft.deliveryAddress}
+                            </span>
+                          </div>
+                        )}
+                        {draft.deliveryDate && (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <Calendar className="h-3 w-3" />
+                            <span>Livraison : {draft.deliveryDate}</span>
+                          </div>
+                        )}
+
+                        {draft.items.length > 0 && (
+                          <div className="mt-2 pt-2 border-t">
+                            <div className="flex items-center gap-2 mb-2">
+                              <Package className="h-3 w-3 text-muted-foreground" />
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Produits:
+                              </span>
+                            </div>
+                            <div className="space-y-1">
+                              {draft.items.map((item, index) => (
+                                <div
+                                  key={index}
+                                  className="flex items-center justify-between text-xs"
+                                >
+                                  <div className="flex-1">
+                                    <span className="text-muted-foreground">
+                                      {item.name}
+                                    </span>
+                                    <span className="text-muted-foreground ml-2">
+                                      x{item.quantity}
+                                    </span>
+                                  </div>
+                                  <span className="font-medium">
+                                    {formatAmount(item.price * item.quantity)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2 font-semibold pt-1 border-t mt-2">
+                          <DollarSign className="h-3 w-3" />
+                          <span>{formatAmount(draft.total)}</span>
+                        </div>
+
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="w-full mt-3 gap-2"
+                          onClick={() => {
+                            onOpenConversation?.(draftConversationId(draft));
+                            onOpenChange(false);
+                          }}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Ouvrir la conversation
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {filteredOrders.map((order) => (
                     <div
                       key={order._id}
                       className="p-4 border rounded-lg hover:bg-primary/10 cursor-pointer transition-colors"

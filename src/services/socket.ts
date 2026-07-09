@@ -1,7 +1,9 @@
 import { io, Socket } from "socket.io-client";
 import { authService, socketService as apiSocketService } from "./api";
 
-const SOCKET_URL = "https://intechgabon.com";
+const SOCKET_URL =
+  (import.meta.env.VITE_SOCKET_URL as string | undefined) ||
+  "https://intechgabon.com";
 
 class SocketService {
   private socket: Socket | null = null;
@@ -37,7 +39,16 @@ class SocketService {
         transports: ["websocket", "polling"],
         reconnection: true,
         reconnectionDelay: 1000,
-        reconnectionAttempts: 5,
+        reconnectionDelayMax: 5000,
+        // Le serveur est instable (502 / coupures WS) : ne jamais abandonner,
+        // sinon après 5 échecs le client ne reçoit plus aucun message et l'IA
+        // ne se déclenche qu'« une fois sur deux ».
+        reconnectionAttempts: Infinity,
+        timeout: 20000,
+      });
+
+      this.socket.io.on("reconnect", (attempt) => {
+        console.log("Socket reconnecté après", attempt, "tentative(s)");
       });
 
       this.socket.on("connect", () => {
@@ -145,6 +156,16 @@ export interface SocketMessage {
   createdAt: string;
   updatedAt: string;
   user?: string;
+  // Message cité par le client (fonction « répondre » de WhatsApp). Permet à
+  // l'agent et à l'opérateur de savoir sur quel message le client rebondit.
+  replyTo?: {
+    id?: string;
+    text?: string;
+    sender?: "user" | "contact";
+    messageId?: string;
+    type?: string;
+    mediaUrl?: string;
+  };
   conversationData?: {
     lastProduct?: string;
     account: {
@@ -176,5 +197,22 @@ export interface MessageStatusUpdate {
   messageId: string;
   status: "sent" | "delivered" | "read" | "failed";
   conversationId: string;
+}
+
+/**
+ * Payload de l'event `ai_draft_updated` : le brouillon IA d'une conversation a
+ * été créé/mis à jour, ou supprimé (`deleted:true`). Remplace le pub/sub
+ * localStorage du draftStore frontend.
+ */
+export interface AiDraftUpdate {
+  draft:
+    | { conversation: string; deleted: true }
+    | (Record<string, unknown> & { _id?: string; conversation: string });
+}
+
+/** Payload de l'event `ai_enabled_updated` : bascule du mode agent IA. */
+export interface AiEnabledUpdate {
+  conversationId: string;
+  aiEnabled: boolean;
 }
 

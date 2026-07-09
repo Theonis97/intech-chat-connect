@@ -35,6 +35,8 @@ export interface Conversation {
   isOrder?: boolean;
   deliveryAdressText?: string;
   deliveryZone?: string;
+  // Mode agent IA activé pour cette conversation (source de vérité : backend).
+  aiEnabled?: boolean;
   id: string;
   name: string;
   phone: string;
@@ -94,6 +96,8 @@ const mapAPIConversationToUI = (apiConv: APIConversation): Conversation => {
         ?.deliveryAdressText || "",
     deliveryZone:
       (apiConv as unknown as { deliveryZone?: string })?.deliveryZone || "",
+    aiEnabled:
+      (apiConv as unknown as { aiEnabled?: boolean })?.aiEnabled || false,
     updatedAt: apiConv.updatedAt,
     createdAt: apiConv.createdAt,
     timestamp: formatRelativeTime(apiConv.updatedAt || apiConv.createdAt),
@@ -155,6 +159,10 @@ const Chat = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const { toast } = useToast();
+
+  // NB : l'agent IA tourne désormais côté BACKEND (déclenché sur le webhook
+  // WhatsApp entrant). Le frontend ne fait plus que consommer les brouillons et
+  // le toggle via API + socket ; plus aucun déclenchement d'IA côté navigateur.
   const [selectedConversation, setSelectedConversation] = useState<
     string | null
   >(null);
@@ -670,9 +678,9 @@ const Chat = () => {
       // Demander la permission pour les notifications
       notificationService.requestPermission();
 
-      // Se connecter au socket
-      const socket = socketService.connect();
-      if (socket) {
+      // Se connecter au socket (connect() est asynchrone : les handlers sont
+      // attachés plus bas, une fois l'instance socket disponible).
+      {
         // Écouter les nouveaux messages pour mettre à jour les conversations
         const handleNewMessage = (socketMessage: unknown) => {
           // Vérifier que c'est bien un SocketMessage
@@ -687,6 +695,9 @@ const Chat = () => {
             (accountId && msg.conversationData?.account?._id != accountId)
           )
             return;
+
+          // (L'agent IA est déclenché côté backend sur le webhook entrant.)
+
           setConversations((prev) => {
             const conversationIndex = prev.findIndex(
               (conv) => conv.id === msg.conversation
@@ -1091,23 +1102,43 @@ const Chat = () => {
                 }
         }
 
-        socketService.on("new_message", handleNewMessage);
-        socketService.on("message_status_update", handleMessageStatusUpdate);
-        socketService.on(
-          "conversation_unread_update",
-          handleConversationUnreadUpdate
-        );
-        socketService.on("update_conversation", handleUpdateConversation);
+        let socketCancelled = false;
+        let attachRetry: ReturnType<typeof setTimeout> | null = null;
 
+        const attachSocketHandlers = () => {
+          socketService.on("new_message", handleNewMessage);
+          socketService.on("message_status_update", handleMessageStatusUpdate);
+          socketService.on(
+            "conversation_unread_update",
+            handleConversationUnreadUpdate
+          );
+          socketService.on("update_conversation", handleUpdateConversation);
+        };
+
+        // connect() est asynchrone : on attend que l'instance socket existe
+        // (les handlers socket.io se mettent en file même avant l'event connect).
+        const ensureAttached = () => {
+          if (socketCancelled) return;
+          if (socketService.getSocket()) {
+            attachSocketHandlers();
+          } else {
+            attachRetry = setTimeout(ensureAttached, 200);
+          }
+        };
+        socketService.connect();
+        ensureAttached();
 
         // Nettoyer les listeners au démontage
         return () => {
+          socketCancelled = true;
+          if (attachRetry) clearTimeout(attachRetry);
           socketService.off("new_message", handleNewMessage);
           socketService.off("message_status_update", handleMessageStatusUpdate);
           socketService.off(
             "conversation_unread_update",
             handleConversationUnreadUpdate
           );
+          socketService.off("update_conversation", handleUpdateConversation);
         };
       }
     }
