@@ -1,6 +1,8 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosError } from "axios";
 
-const API_BASE_URL = "https://intechgabon.com";
+const API_BASE_URL =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+  "https://intechgabon.com";
 
 export interface WhatsAppAccount {
   canal?: string;
@@ -658,6 +660,25 @@ accountId: string, page: number = 1, limit: number = 300, searchQuery?: string, 
    */
   async deleteConversation(conversationId: string): Promise<void> {
     await apiClient.delete(`/api/conversation/${conversationId}/`);
+  },
+
+  /**
+   * Active/désactive le mode agent IA d'une conversation.
+   * Le backend émet l'event socket `ai_enabled_updated` pour synchroniser
+   * les autres postes.
+   */
+  async setAiEnabled(
+    conversationId: string,
+    aiEnabled: boolean
+  ): Promise<Conversation> {
+    const formData = new FormData();
+    formData.append("id", conversationId);
+    formData.append("aiEnabled", String(aiEnabled));
+    const response = await apiClient.put<{ data: Conversation }>(
+      "/api/conversation/toggle-ai/",
+      formData
+    );
+    return response.data.data;
   },
 };
 
@@ -1328,6 +1349,67 @@ export const api = {
     return apiClient
       .delete<T>(endpoint, config)
       .then((response) => response.data);
+  },
+};
+
+/**
+ * Brouillon de commande IA tel que renvoyé par le backend (collection orderdrafts).
+ * Remplace le stockage localStorage : la source de vérité est désormais la base.
+ */
+export interface ApiOrderDraft {
+  _id: string;
+  conversation: string | { _id: string; contact?: { name?: string; phone?: string } };
+  account?: string;
+  clientName?: string;
+  clientPhone?: string;
+  deliveryAddress?: string;
+  zone?: string;
+  zoneName?: string;
+  deliveryFee?: number;
+  deliveryDate?: string;
+  orderType?: string;
+  note?: string;
+  items: Array<{
+    productId: string;
+    name: string;
+    quantity: number;
+    price: number;
+  }>;
+  subtotal: number;
+  total: number;
+  status: "collecting" | "ready";
+  updatedAt: string;
+  createdAt: string;
+}
+
+/** Extrait l'id de conversation d'un brouillon (le champ peut être peuplé). */
+export const draftConversationId = (d: ApiOrderDraft): string =>
+  typeof d.conversation === "string" ? d.conversation : d.conversation?._id;
+
+/**
+ * Service des brouillons de commande IA (backend, remplace draftStore localStorage).
+ */
+export const orderDraftService = {
+  /** Liste tous les brouillons d'un compte (pour OrderListSheet). */
+  async getDrafts(accountId: string): Promise<ApiOrderDraft[]> {
+    const response = await apiClient.get<{ success: boolean; data: ApiOrderDraft[] }>(
+      "/api/order-draft/",
+      { params: { account: accountId } }
+    );
+    return response.data.data || [];
+  },
+
+  /** Brouillon d'une conversation (ou null). */
+  async getDraft(conversationId: string): Promise<ApiOrderDraft | null> {
+    const response = await apiClient.get<{ success: boolean; data: ApiOrderDraft | null }>(
+      `/api/order-draft/${conversationId}/`
+    );
+    return response.data.data || null;
+  },
+
+  /** Supprime le brouillon d'une conversation (backend émet ai_draft_updated). */
+  async deleteDraft(conversationId: string): Promise<void> {
+    await apiClient.delete(`/api/order-draft/${conversationId}/`);
   },
 };
 

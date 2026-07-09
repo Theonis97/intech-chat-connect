@@ -661,6 +661,11 @@ const ConversationList = ({
             }
             console.log("Commande sélectionnée:", order);
           }}
+          onOpenConversation={(conversationId) => {
+            // Ouvre la conversation liée à un brouillon IA.
+            onSelect(conversationId);
+            setIsOrderListOpen(false);
+          }}
         />
       )}
 

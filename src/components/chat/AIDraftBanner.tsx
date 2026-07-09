@@ -1,9 +1,9 @@
 import { ChevronRight, Sparkles } from "lucide-react";
 import { Button } from "../ui/button";
-import type { OrderDraft } from "@/services/ai/types";
+import type { ApiOrderDraft } from "@/services/api";
 
 interface AIDraftBannerProps {
-  draft: OrderDraft;
+  draft: ApiOrderDraft;
   onOpen: () => void;
 }
 

@@ -100,8 +100,7 @@ import CatalogPicker from "@/components/chat/CatalogPicker";
 import type { Conversation, Tag } from "@/pages/Chat";
 import Fuse from "fuse.js";
 import { useOrderDraft } from "@/hooks/useOrderDraft";
-import { clearDraft } from "@/services/ai/draftStore";
-import type { OrderDraft } from "@/services/ai/types";
+import { orderDraftService, type ApiOrderDraft } from "@/services/api";
 import AIDraftBanner from "@/components/chat/AIDraftBanner";
 import AIToggle from "@/components/chat/AIToggle";
 import AIMessageBadge from "@/components/chat/AIMessageBadge";
@@ -2755,7 +2754,7 @@ const ChatWindow = ({
 
   // Pré-remplit le formulaire de commande inline à partir d'un brouillon IA,
   // puis l'ouvre pour validation/modification par l'agent humain.
-  const openDraftFromBanner = (draft: OrderDraft) => {
+  const openDraftFromBanner = (draft: ApiOrderDraft) => {
     if (!conversation) return;
     setCurrentOrder(null);
     setCurrentOrderId("");
@@ -2981,8 +2980,10 @@ const ChatWindow = ({
         onOrderCreated(conversation.id);
       }
 
-      // La commande est créée : supprimer le brouillon IA associé.
-      clearDraft(conversation.id);
+      // La commande est créée : supprimer le brouillon IA associé (backend).
+      orderDraftService.deleteDraft(conversation.id).catch((e) => {
+        console.error("deleteDraft", e);
+      });
 
       setOrderDialogOpen(false);
       resetOrderForm();
@@ -3321,7 +3322,10 @@ const ChatWindow = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <AIToggle conversationId={conversation?.id} />
+          <AIToggle
+            conversationId={conversation?.id}
+            aiEnabled={conversation?.aiEnabled}
+          />
           <Button
             variant="ghost"
             size="icon"
