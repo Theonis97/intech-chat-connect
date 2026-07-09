@@ -24,7 +24,6 @@ import {
 import { notificationService } from "@/services/notifications";
 import { cacheService } from "@/services/cache";
 import { useToast } from "@/hooks/use-toast";
-import { useAIAgent } from "@/hooks/useAIAgent";
 import moment from "moment";
 import "moment/locale/fr";
 moment.locale("fr");
@@ -36,6 +35,8 @@ export interface Conversation {
   isOrder?: boolean;
   deliveryAdressText?: string;
   deliveryZone?: string;
+  // Mode agent IA activé pour cette conversation (source de vérité : backend).
+  aiEnabled?: boolean;
   id: string;
   name: string;
   phone: string;
@@ -95,6 +96,8 @@ const mapAPIConversationToUI = (apiConv: APIConversation): Conversation => {
         ?.deliveryAdressText || "",
     deliveryZone:
       (apiConv as unknown as { deliveryZone?: string })?.deliveryZone || "",
+    aiEnabled:
+      (apiConv as unknown as { aiEnabled?: boolean })?.aiEnabled || false,
     updatedAt: apiConv.updatedAt,
     createdAt: apiConv.createdAt,
     timestamp: formatRelativeTime(apiConv.updatedAt || apiConv.createdAt),
@@ -157,13 +160,9 @@ const Chat = () => {
   const isMobile = useIsMobile();
   const { toast } = useToast();
 
-  // Agent IA : déclenché à la réception d'un message client (via ref pour éviter
-  // les closures périmées dans le handler socket).
-  const { onIncoming: aiOnIncoming } = useAIAgent();
-  const aiOnIncomingRef = useRef(aiOnIncoming);
-  useEffect(() => {
-    aiOnIncomingRef.current = aiOnIncoming;
-  }, [aiOnIncoming]);
+  // NB : l'agent IA tourne désormais côté BACKEND (déclenché sur le webhook
+  // WhatsApp entrant). Le frontend ne fait plus que consommer les brouillons et
+  // le toggle via API + socket ; plus aucun déclenchement d'IA côté navigateur.
   const [selectedConversation, setSelectedConversation] = useState<
     string | null
   >(null);
@@ -697,8 +696,7 @@ const Chat = () => {
           )
             return;
 
-          // Déclencher l'agent IA (garde-fous internes : opt-in, leader, etc.)
-          aiOnIncomingRef.current?.(msg);
+          // (L'agent IA est déclenché côté backend sur le webhook entrant.)
 
           setConversations((prev) => {
             const conversationIndex = prev.findIndex(
